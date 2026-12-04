@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pandora-lfm3-1p7b"
+version = "1.0.0"
+description = "LFM3-1.7B language model inference SDK for Qualcomm NPU"
+readme = "README.md"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    "pandora-runtime>=1.0.2,<2.0.0",
+]
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["python"]
+
+[tool.setuptools.package-data]
+pandora_lfm3_1p7b = ["_lib/*", "_lib/qnn248/**/*", "_lib/qnn248/*"]

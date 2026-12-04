@@ -1,0 +1,12 @@
+Pandora LFM3-1.7B Demo & SDK
+Copyright (c) 2026 APLUX.
+
+This software includes or links the following third-party and upstream components:
+- LFM3-1.7B upstream model & tokenizer assets — LFM Open License v1.0 (LICENSES/LFM-Open-License-v1.0.txt)
+- Qualcomm QNN Runtime libraries (qnn248) — see sdk/lib/qnn248/NOTICE.txt and sdk/lib/qnn248/LICENSE.pdf
+- Hugging Face tokenizers & Rust crates — see LICENSES/Tokenizer-Third-Party-Notices.txt
+- nlohmann/json — MIT License (LICENSES/MIT.txt)
+- fmt — fmt License (LICENSES/fmt.txt)
+- FP16 — FP16 License (LICENSES/FP16.txt)
+- Oniguruma — BSD-2-Clause License (LICENSES/BSD-2-Clause-Oniguruma.txt)
+- OpenSSL (statically linked into the native SDK) — Apache License 2.0 (LICENSES/Apache-2.0.txt)

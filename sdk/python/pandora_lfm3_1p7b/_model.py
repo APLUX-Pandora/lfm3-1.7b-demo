@@ -1,0 +1,645 @@
+"""Public LanguageModel, DynamicCache, and streaming API for LFM3-1.7B."""
+
+from __future__ import annotations
+
+import ctypes as C
+from dataclasses import dataclass, field
+import json
+import math
+import os
+import threading
+from types import MappingProxyType
+from typing import Any, Iterator, Mapping, Sequence
+import weakref
+
+from ._errors import (
+    InvalidInputError,
+    StateError,
+    UnsupportedFeatureError,
+    raise_for_status,
+)
+from ._native import (
+    Lfm3GenerateOptions,
+    Lfm3Message,
+    Lfm3StreamEvent,
+    get_lib,
+)
+from ._runtime import Runtime
+
+_FINISH_REASONS = {
+    0: None,
+    1: "stop",
+    2: "length",
+    3: "cancelled",
+}
+
+_ERR_CAP = 1024
+_INT32_MAX = 0x7FFFFFFF
+_UINT32_MAX = 0xFFFFFFFF
+_UINT64_MAX = (1 << 64) - 1
+_SEED_EXPLICIT_BIT = 1 << 63
+
+
+@dataclass(frozen=True)
+class GenerationResult:
+    """Final output of a generation request."""
+
+    text: str
+    finish_reason: str
+    thinking: str = ""
+    audio: None = None
+    statistics: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
+
+
+@dataclass(frozen=True)
+class StreamUpdate:
+    """Incremental update yielded by GenerationStream."""
+
+    delta: str
+    text: str
+    finish_reason: str | None
+    thinking_delta: str = ""
+    thinking: str = ""
+    audio_delta: None = None
+
+
+class DynamicCache:
+    """Reusable multi-turn KV/recurrent cache bound to one LanguageModel and process."""
+
+    def __init__(self) -> None:
+        self._handle: C.c_void_p | None = None
+        self._owner: LanguageModel | None = None
+        self._pid: int = os.getpid()
+        self._closed: bool = False
+
+    def _ensure_handle(self, model: LanguageModel) -> C.c_void_p:
+        if self._closed:
+            raise StateError("DynamicCache is closed")
+        if os.getpid() != self._pid:
+            raise StateError("DynamicCache cannot be used after fork")
+        if self._owner is not None and self._owner is not model:
+            raise InvalidInputError("DynamicCache belongs to a different LanguageModel instance")
+        if self._handle is None:
+            lib = get_lib()
+            handle = C.c_void_p()
+            err = C.create_string_buffer(_ERR_CAP)
+            rc = lib.lfm3_cache_create(model._require_handle(), C.byref(handle), err, _ERR_CAP)
+            raise_for_status(rc, err.value.decode("utf-8", errors="replace"))
+            self._handle = handle
+            self._owner = model
+            model._register_cache(self)
+        return self._handle
+
+    def query(self) -> Mapping[str, Any]:
+        """Inspect turn count, history tokens, capacity, remaining tokens, and validity."""
+        if self._closed:
+            raise StateError("DynamicCache is closed")
+        if os.getpid() != self._pid:
+            raise StateError("DynamicCache cannot be used after fork")
+        if self._handle is None:
+            return MappingProxyType({
+                "turns": 0,
+                "logical_history_tokens": 0,
+                "context_capacity": 8192,
+                "context_usable_tokens": 8158,
+                "remaining_tokens": 8158,
+                "valid": True,
+            })
+        out = C.create_string_buffer(4096)
+        err = C.create_string_buffer(_ERR_CAP)
+        rc = get_lib().lfm3_cache_query_json(self._handle, out, len(out), err, _ERR_CAP)
+        raise_for_status(rc, err.value.decode("utf-8", errors="replace"))
+        return MappingProxyType(json.loads(out.value.decode("utf-8")))
+
+    def rebuild(self, *, system: str | None = None, retain_from_turn: int = 0) -> DynamicCache:
+        """Rebuild this cache into a NEW DynamicCache (new system prompt and/or retained tail turns).
+
+        `system=None` uses the model's default system prompt ("You are a helpful assistant trained by Liquid AI.").
+        `system=""` sets an empty system segment.
+        `retain_from_turn` is 0-based; passing the current turn count drops all turns.
+        """
+        if self._closed:
+            raise StateError("DynamicCache is closed")
+        if self._handle is None or self._owner is None:
+            raise InvalidInputError("rebuild requires a bound cache with a completed turn")
+        if os.getpid() != self._pid:
+            raise StateError("DynamicCache cannot be used after fork")
+        if (
+            isinstance(retain_from_turn, bool)
+            or not isinstance(retain_from_turn, int)
+            or retain_from_turn < 0
+            or retain_from_turn > _UINT32_MAX
+        ):
+            raise InvalidInputError("retain_from_turn must be a non-negative 32-bit integer")
+        if system is not None and not isinstance(system, str):
+            raise InvalidInputError("system must be a string or None")
+
+        sys_bytes = None if system is None else system.encode("utf-8")
+        new_handle = C.c_void_p()
+        err = C.create_string_buffer(_ERR_CAP)
+        rc = get_lib().lfm3_cache_rebuild(
+            self._handle, sys_bytes, int(retain_from_turn), C.byref(new_handle), err, _ERR_CAP
+        )
+        raise_for_status(rc, err.value.decode("utf-8", errors="replace"))
+        new_cache = DynamicCache()
+        new_cache._handle = new_handle
+        new_cache._owner = self._owner
+        self._owner._register_cache(new_cache)
+        return new_cache
+
+    def save(self, path: str | os.PathLike[str]) -> Mapping[str, Any]:
+        """Save the conversation (KV, recurrent state, and history) to a new directory."""
+        if self._closed:
+            raise StateError("DynamicCache is closed")
+        if self._handle is None:
+            raise InvalidInputError("Save requires a bound cache with a completed turn")
+        if os.getpid() != self._pid:
+            raise StateError("DynamicCache cannot be used after fork")
+        out = C.create_string_buffer(4096)
+        err = C.create_string_buffer(_ERR_CAP)
+        rc = get_lib().lfm3_cache_save(
+            self._handle, os.fspath(path).encode("utf-8"), out, len(out), err, _ERR_CAP
+        )
+        raise_for_status(rc, err.value.decode("utf-8", errors="replace"))
+        return MappingProxyType(json.loads(out.value.decode("utf-8")))
+
+    @classmethod
+    def load(cls, path: str | os.PathLike[str], model: LanguageModel) -> DynamicCache:
+        """Restore a saved conversation directory into `model`."""
+        if not isinstance(model, LanguageModel):
+            raise InvalidInputError("model must be a LanguageModel instance")
+        handle = C.c_void_p()
+        err = C.create_string_buffer(_ERR_CAP)
+        rc = get_lib().lfm3_cache_load(
+            model._require_handle(), os.fspath(path).encode("utf-8"), C.byref(handle), err, _ERR_CAP
+        )
+        raise_for_status(rc, err.value.decode("utf-8", errors="replace"))
+        cache = cls()
+        cache._handle = handle
+        cache._owner = model
+        model._register_cache(cache)
+        return cache
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        handle = self._handle
+        self._handle = None
+        if handle is not None and os.getpid() == self._pid:
+            get_lib().lfm3_cache_destroy(handle)
+        self._owner = None
+
+    def __enter__(self) -> DynamicCache:
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
+
+
+def _marshal_messages(messages: Sequence[Mapping[str, Any]]) -> tuple[Any, list[bytes]]:
+    if not isinstance(messages, Sequence) or isinstance(messages, (str, bytes)) or len(messages) == 0:
+        raise InvalidInputError("messages must be a non-empty sequence of message mappings")
+
+    keepalive: list[bytes] = []
+    c_msgs = (Lfm3Message * len(messages))()
+    for i, msg in enumerate(messages):
+        if not isinstance(msg, Mapping):
+            raise InvalidInputError(f"messages[{i}] must be a mapping")
+        role = msg.get("role")
+        if not isinstance(role, str) or role not in ("system", "user", "assistant"):
+            raise InvalidInputError(f"Unsupported or invalid role at messages[{i}]: {role!r}")
+
+        content = msg.get("content")
+        if isinstance(content, str):
+            text = content
+        elif isinstance(content, Sequence) and not isinstance(content, (bytes, bytearray)):
+            parts: list[str] = []
+            for j, part in enumerate(content):
+                if not isinstance(part, Mapping):
+                    raise InvalidInputError(f"messages[{i}].content[{j}] must be a mapping")
+                ptype = part.get("type")
+                if ptype == "text":
+                    t = part.get("text")
+                    if not isinstance(t, str):
+                        raise InvalidInputError(f"messages[{i}].content[{j}].text must be a string")
+                    parts.append(t)
+                elif ptype in ("image", "audio", "video"):
+                    raise UnsupportedFeatureError(
+                        f"LFM3-1.7B is a text-only model and does not support {ptype!r} input"
+                    )
+                else:
+                    raise UnsupportedFeatureError(f"Unsupported content part type: {ptype!r}")
+            text = "".join(parts)
+        else:
+            raise InvalidInputError(f"messages[{i}].content must be a string or content-part list")
+
+        role_b = role.encode("utf-8")
+        content_b = text.encode("utf-8")
+        keepalive.append(role_b)
+        keepalive.append(content_b)
+        c_msgs[i].role = role_b
+        c_msgs[i].content = content_b
+
+    return c_msgs, keepalive
+
+
+def _build_options(
+    model: LanguageModel,
+    *,
+    max_new_tokens: int | None = None,
+    do_sample: bool | None = None,
+    temperature: float | None = None,
+    top_p: float | None = None,
+    top_k: int | None = None,
+    repetition_penalty: float | None = None,
+    thinking: bool = False,
+    return_audio: bool = False,
+    seed: int | None = None,
+    past_key_values: DynamicCache | None = None,
+) -> Lfm3GenerateOptions:
+    if return_audio:
+        raise UnsupportedFeatureError("LFM3-1.7B does not support audio output (return_audio=True)")
+    if not isinstance(thinking, bool):
+        raise InvalidInputError("thinking must be a bool")
+
+    opts = get_lib().lfm3_generate_options_default()
+    opts.thinking = 1 if thinking else 0
+
+    if max_new_tokens is not None:
+        if isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int):
+            raise InvalidInputError("max_new_tokens must be an integer")
+        if max_new_tokens < 1 or max_new_tokens > _INT32_MAX:
+            raise InvalidInputError("max_new_tokens must be a positive 32-bit integer")
+        opts.max_new_tokens = max_new_tokens
+
+    if do_sample is not None:
+        if not isinstance(do_sample, bool):
+            raise InvalidInputError("do_sample must be a bool")
+        opts.do_sample = 1 if do_sample else 0
+
+    if temperature is not None:
+        if isinstance(temperature, bool) or not isinstance(temperature, (int, float)):
+            raise InvalidInputError("temperature must be a number")
+        temp_f = float(temperature)
+        if not math.isfinite(temp_f) or temp_f <= 0.0:
+            raise InvalidInputError("temperature must be a finite number > 0")
+        opts.temperature = temp_f
+
+    if top_p is not None:
+        if isinstance(top_p, bool) or not isinstance(top_p, (int, float)):
+            raise InvalidInputError("top_p must be a number")
+        top_p_f = float(top_p)
+        if not math.isfinite(top_p_f) or top_p_f <= 0.0 or top_p_f > 1.0:
+            raise InvalidInputError("top_p must be a finite number in (0, 1]")
+        opts.top_p = top_p_f
+
+    if top_k is not None:
+        if isinstance(top_k, bool) or not isinstance(top_k, int):
+            raise InvalidInputError("top_k must be an integer")
+        if top_k < 1 or top_k > _INT32_MAX:
+            raise InvalidInputError("top_k must be an integer >= 1")
+        opts.top_k = top_k
+
+    if repetition_penalty is not None:
+        if isinstance(repetition_penalty, bool) or not isinstance(repetition_penalty, (int, float)):
+            raise InvalidInputError("repetition_penalty must be a number")
+        rep_f = float(repetition_penalty)
+        if not math.isfinite(rep_f) or rep_f <= 0.0:
+            raise InvalidInputError("repetition_penalty must be a finite number > 0")
+        opts.repetition_penalty = rep_f
+
+    if seed is not None:
+        if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0 or seed > _UINT64_MAX:
+            raise InvalidInputError("seed must be a non-negative 64-bit integer")
+        opts.seed = _SEED_EXPLICIT_BIT | (seed & 0x7FFFFFFF)
+
+    if past_key_values is not None:
+        if not isinstance(past_key_values, DynamicCache):
+            raise InvalidInputError("past_key_values must be a DynamicCache instance")
+        opts.past_key_values = past_key_values._ensure_handle(model)
+
+    return opts
+
+
+class GenerationStream:
+    """Context-managed iterator yielding StreamUpdate chunks and exposing `.result` on completion."""
+
+    def __init__(self, model: LanguageModel, handle: C.c_void_p) -> None:
+        self._model = model
+        self._handle: C.c_void_p | None = handle
+        self._pid: int = os.getpid()
+        self._closed: bool = False
+        self._result: GenerationResult | None = None
+
+    def __iter__(self) -> Iterator[StreamUpdate]:
+        return self
+
+    def __next__(self) -> StreamUpdate:
+        if self._closed or self._handle is None:
+            raise StopIteration
+        if os.getpid() != self._pid:
+            raise StateError("GenerationStream cannot be used after fork")
+
+        ev = Lfm3StreamEvent()
+        err = C.create_string_buffer(_ERR_CAP)
+        rc = get_lib().lfm3_stream_next(self._handle, C.byref(ev), err, _ERR_CAP)
+        if rc < 0:
+            self.close()
+            raise_for_status(-rc, err.value.decode("utf-8", errors="replace"))
+        if rc == 0:
+            self.close()
+            raise StopIteration
+
+        delta = ev.delta.decode("utf-8", errors="replace") if ev.delta else ""
+        text = ev.text.decode("utf-8", errors="replace") if ev.text else ""
+        thinking_delta = ev.thinking_delta.decode("utf-8", errors="replace") if ev.thinking_delta else ""
+        thinking = ev.thinking.decode("utf-8", errors="replace") if ev.thinking else ""
+        finish = _FINISH_REASONS.get(ev.finish_reason)
+
+        if finish is not None:
+            stats_buf = C.create_string_buffer(4096)
+            stats: Mapping[str, Any]
+            if get_lib().lfm3_stream_statistics_json(self._handle, stats_buf, len(stats_buf)) == 0:
+                stats = MappingProxyType(json.loads(stats_buf.value.decode("utf-8")))
+            else:
+                stats = self._model._read_last_statistics()
+            self._result = GenerationResult(
+                text=text,
+                finish_reason=finish,
+                thinking=thinking,
+                audio=None,
+                statistics=stats,
+            )
+            self.close()
+
+        return StreamUpdate(
+            delta=delta,
+            text=text,
+            finish_reason=finish,
+            thinking_delta=thinking_delta,
+            thinking=thinking,
+            audio_delta=None,
+        )
+
+    @property
+    def result(self) -> GenerationResult:
+        if self._result is None:
+            raise StateError("Stream has not finished yet; consume the stream first")
+        return self._result
+
+    def cancel(self) -> None:
+        if self._handle is not None and not self._closed and os.getpid() == self._pid:
+            get_lib().lfm3_stream_cancel(self._handle)
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        handle = self._handle
+        self._handle = None
+        if handle is not None and os.getpid() == self._pid:
+            get_lib().lfm3_stream_destroy(handle)
+
+    def __enter__(self) -> GenerationStream:
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
+
+
+class LanguageModel:
+    """LFM3-1.7B text language model running on Qualcomm NPU via Genie G7.1."""
+
+    def __init__(self, handle: C.c_void_p, runtime: Runtime | None) -> None:
+        self._handle: C.c_void_p | None = handle
+        self._external_runtime = runtime
+        self._pid: int = os.getpid()
+        self._closed: bool = False
+        self._lock = threading.Lock()
+        self._caches: weakref.WeakSet[DynamicCache] = weakref.WeakSet()
+        self._streams: weakref.WeakSet[GenerationStream] = weakref.WeakSet()
+
+        buf = C.create_string_buffer(4096)
+        rc = get_lib().lfm3_model_capabilities_json(handle, buf, len(buf))
+        raise_for_status(rc, "Failed to read model capabilities")
+        raw_caps = json.loads(buf.value.decode("utf-8"))
+        # Freeze nested sequences to tuples for read-only safety.
+        frozen = {
+            k: (tuple(v) if isinstance(v, list) else v)
+            for k, v in raw_caps.items()
+        }
+        self._capabilities: Mapping[str, Any] = MappingProxyType(frozen)
+
+    @classmethod
+    def from_pretrained(
+        cls,
+        model_dir: str | os.PathLike[str],
+        *,
+        runtime: Runtime | None = None,
+        max_concurrency: int = 1,
+    ) -> LanguageModel:
+        if runtime is not None and not isinstance(runtime, Runtime):
+            raise InvalidInputError("runtime must be a Runtime instance or None")
+        if (
+            isinstance(max_concurrency, bool)
+            or not isinstance(max_concurrency, int)
+            or max_concurrency < 1
+            or max_concurrency > _INT32_MAX
+        ):
+            raise InvalidInputError("max_concurrency must be a positive integer")
+        rt_handle = runtime._native_handle() if runtime is not None else C.c_void_p(0)
+        handle = C.c_void_p()
+        err = C.create_string_buffer(_ERR_CAP)
+        rc = get_lib().lfm3_model_open_ex(
+            os.fspath(model_dir).encode("utf-8"),
+            rt_handle,
+            max_concurrency,
+            C.byref(handle),
+            err,
+            _ERR_CAP,
+        )
+        raise_for_status(rc, err.value.decode("utf-8", errors="replace"))
+        return cls(handle, runtime)
+
+    def _require_handle(self) -> C.c_void_p:
+        if self._closed or self._handle is None:
+            raise StateError("LanguageModel is closed")
+        if os.getpid() != self._pid:
+            raise StateError("LanguageModel cannot be used after fork")
+        return self._handle
+
+    def _register_cache(self, cache: DynamicCache) -> None:
+        with self._lock:
+            self._caches.add(cache)
+
+    def _read_last_statistics(self) -> Mapping[str, Any]:
+        if self._closed or self._handle is None:
+            return MappingProxyType({})
+        buf = C.create_string_buffer(4096)
+        rc = get_lib().lfm3_model_last_statistics_json(self._handle, buf, len(buf))
+        if rc != 0:
+            return MappingProxyType({})
+        return MappingProxyType(json.loads(buf.value.decode("utf-8")))
+
+    @property
+    def capabilities(self) -> Mapping[str, Any]:
+        return self._capabilities
+
+    @property
+    def max_concurrency(self) -> int:
+        return int(self._capabilities.get("max_concurrency", 1))
+
+    def count_tokens(
+        self,
+        messages: Sequence[Mapping[str, Any]],
+        *,
+        thinking: bool = False,
+        return_audio: bool = False,
+        past_key_values: DynamicCache | None = None,
+        max_new_tokens: int | None = None,
+    ) -> Mapping[str, Any]:
+        """Count prompt tokens and context fit using the exact same template without running inference."""
+        handle = self._require_handle()
+        if return_audio:
+            raise UnsupportedFeatureError("LFM3-1.7B does not support audio output (return_audio=True)")
+        if not isinstance(thinking, bool):
+            raise InvalidInputError("thinking must be a bool")
+        if max_new_tokens is not None and (
+            isinstance(max_new_tokens, bool)
+            or not isinstance(max_new_tokens, int)
+            or max_new_tokens < 0
+            or max_new_tokens > _INT32_MAX
+        ):
+            raise InvalidInputError("max_new_tokens must be a non-negative 32-bit integer or None")
+
+        c_msgs, _keepalive = _marshal_messages(messages)
+        opts = get_lib().lfm3_generate_options_default()
+        opts.thinking = 1 if thinking else 0
+        opts.max_new_tokens = -1 if max_new_tokens is None else max_new_tokens
+        if past_key_values is not None:
+            if not isinstance(past_key_values, DynamicCache):
+                raise InvalidInputError("past_key_values must be a DynamicCache instance")
+            opts.past_key_values = past_key_values._ensure_handle(self)
+
+        out = C.create_string_buffer(4096)
+        err = C.create_string_buffer(_ERR_CAP)
+        rc = get_lib().lfm3_count_tokens_json(
+            handle, c_msgs, len(messages), C.byref(opts), out, len(out), err, _ERR_CAP
+        )
+        raise_for_status(rc, err.value.decode("utf-8", errors="replace"))
+        return MappingProxyType(json.loads(out.value.decode("utf-8")))
+
+    def generate_stream(
+        self,
+        messages: Sequence[Mapping[str, Any]],
+        *,
+        max_new_tokens: int | None = None,
+        do_sample: bool | None = None,
+        temperature: float | None = None,
+        top_p: float | None = None,
+        top_k: int | None = None,
+        repetition_penalty: float | None = None,
+        thinking: bool = False,
+        return_audio: bool = False,
+        seed: int | None = None,
+        past_key_values: DynamicCache | None = None,
+    ) -> GenerationStream:
+        handle = self._require_handle()
+        c_msgs, _keepalive = _marshal_messages(messages)
+        opts = _build_options(
+            self,
+            max_new_tokens=max_new_tokens,
+            do_sample=do_sample,
+            temperature=temperature,
+            top_p=top_p,
+            top_k=top_k,
+            repetition_penalty=repetition_penalty,
+            thinking=thinking,
+            return_audio=return_audio,
+            seed=seed,
+            past_key_values=past_key_values,
+        )
+        stream_handle = C.c_void_p()
+        err = C.create_string_buffer(_ERR_CAP)
+        rc = get_lib().lfm3_stream_create(
+            handle, c_msgs, len(messages), C.byref(opts), C.byref(stream_handle), err, _ERR_CAP
+        )
+        raise_for_status(rc, err.value.decode("utf-8", errors="replace"))
+        stream = GenerationStream(self, stream_handle)
+        with self._lock:
+            self._streams.add(stream)
+        return stream
+
+    def generate(
+        self,
+        messages: Sequence[Mapping[str, Any]],
+        *,
+        max_new_tokens: int | None = None,
+        do_sample: bool | None = None,
+        temperature: float | None = None,
+        top_p: float | None = None,
+        top_k: int | None = None,
+        repetition_penalty: float | None = None,
+        thinking: bool = False,
+        return_audio: bool = False,
+        seed: int | None = None,
+        past_key_values: DynamicCache | None = None,
+    ) -> GenerationResult:
+        with self.generate_stream(
+            messages,
+            max_new_tokens=max_new_tokens,
+            do_sample=do_sample,
+            temperature=temperature,
+            top_p=top_p,
+            top_k=top_k,
+            repetition_penalty=repetition_penalty,
+            thinking=thinking,
+            return_audio=return_audio,
+            seed=seed,
+            past_key_values=past_key_values,
+        ) as stream:
+            for _ in stream:
+                pass
+            return stream.result
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        with self._lock:
+            streams = list(self._streams)
+            caches = list(self._caches)
+        for stream in streams:
+            stream.close()
+        for cache in caches:
+            cache.close()
+        handle = self._handle
+        self._handle = None
+        if handle is not None and os.getpid() == self._pid:
+            get_lib().lfm3_model_destroy(handle)
+        self._external_runtime = None
+
+    def __enter__(self) -> LanguageModel:
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass

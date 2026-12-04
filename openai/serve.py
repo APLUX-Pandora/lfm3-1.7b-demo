@@ -1,0 +1,90 @@
+"""OpenAI-compatible HTTP server and Web UI for LFM3-1.7B."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+from pandora_lfm3_1p7b import LanguageModel
+from pandora_openai import WebConfig, serve
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _parse_max_tokens(raw: str) -> int:
+    try:
+        val = int(raw)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be an integer") from exc
+    if val < 0:
+        raise argparse.ArgumentTypeError("must be >= 0 (0 means unlimited)")
+    return val
+
+
+def _parse_max_concurrency(raw: str) -> int:
+    try:
+        val = int(raw)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be an integer") from exc
+    if val < 1:
+        raise argparse.ArgumentTypeError("must be >= 1")
+    return val
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--models", default=str(ROOT / "models"), help="model directory")
+    parser.add_argument("--store-dir", default=str(ROOT / "run"), help="conversation storage directory")
+    parser.add_argument("--host", default="0.0.0.0", help="bind address (default: 0.0.0.0)")
+    parser.add_argument("--port", type=int, default=7860, help="HTTP/HTTPS port (default: 7860)")
+    parser.add_argument("--no-web", action="store_true", help="serve only the OpenAI API without the Web UI")
+    parser.add_argument(
+        "--max-tokens",
+        type=_parse_max_tokens,
+        default=0,
+        help="default Web UI max output tokens (default: 0 = unlimited)",
+    )
+    parser.add_argument(
+        "--max-concurrency",
+        type=_parse_max_concurrency,
+        default=1,
+        help="maximum concurrent inference slots (default: 1)",
+    )
+    parser.add_argument("--api-key-file", default=None, help="file containing API bearer key")
+    parser.add_argument("--tls-cert", default=None, help="TLS certificate path")
+    parser.add_argument("--tls-key", default=None, help="TLS private key path")
+    args = parser.parse_args()
+
+    web = None if args.no_web else WebConfig(
+        title="LFM3-1.7B",
+        description="Compact hybrid convolutional and attention language model with optional thinking on Qualcomm NPU.",
+        max_tokens=None if args.max_tokens == 0 else args.max_tokens,
+        examples=[
+            {"title": "Text chat", "text": "Introduce yourself in two sentences."},
+            {
+                "title": "Thinking",
+                "text": "How many letters are in the word strawberry, and which letters repeat?",
+                "thinking": True,
+            },
+            {
+                "title": "Coding",
+                "text": "Write a concise Python function to check if a string is a palindrome.",
+            },
+        ],
+    )
+    with LanguageModel.from_pretrained(args.models, max_concurrency=args.max_concurrency) as model:
+        serve(
+            model,
+            model_id="lfm3-1.7b",
+            host=args.host,
+            port=args.port,
+            web=web,
+            store_dir=args.store_dir,
+            api_key_file=args.api_key_file,
+            tls_cert=args.tls_cert,
+            tls_key=args.tls_key,
+        )
+
+
+if __name__ == "__main__":
+    main()

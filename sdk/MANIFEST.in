@@ -1,0 +1,9 @@
+include README.md
+include PYTHON_API.md
+include RUNTIME_API.md
+include SHA256SUMS
+include wheels/pandora_runtime-*.whl
+include wheels/pandora_openai-*.whl
+recursive-include include *.h
+recursive-include lib *
+recursive-include python *.py

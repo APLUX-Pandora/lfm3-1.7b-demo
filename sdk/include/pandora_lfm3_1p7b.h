@@ -1,0 +1,181 @@
+/* Copyright (c) 2026 APLUX. Licensed under Pandora Model SDK Agreement. */
+#ifndef PANDORA_LFM3_1P7B_H
+#define PANDORA_LFM3_1P7B_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "pandora_runtime.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#if defined(__GNUC__) || defined(__clang__)
+#define LFM3_API __attribute__((visibility("default")))
+#else
+#define LFM3_API
+#endif
+
+typedef struct lfm3_model lfm3_model_t;
+typedef struct lfm3_cache lfm3_cache_t;
+typedef struct lfm3_stream lfm3_stream_t;
+
+typedef enum lfm3_status {
+    LFM3_OK = 0,
+    LFM3_ERROR_INVALID_ARGUMENT = 1,
+    LFM3_ERROR_UNSUPPORTED_FEATURE = 2,
+    LFM3_ERROR_MODEL_PACKAGE = 3,
+    LFM3_ERROR_AUTHORIZATION = 4,
+    LFM3_ERROR_RUNTIME = 5,
+    LFM3_ERROR_BACKEND = 6,
+    LFM3_ERROR_STATE = 7,
+    LFM3_ERROR_BUSY = 8,
+    LFM3_ERROR_CLOSED = 9,
+    LFM3_ERROR_INTERNAL = 10,
+    LFM3_ERROR_CONTEXT_LENGTH_EXCEEDED = 11
+} lfm3_status_t;
+
+typedef enum lfm3_finish_reason {
+    LFM3_FINISH_NONE = 0,
+    LFM3_FINISH_STOP = 1,
+    LFM3_FINISH_LENGTH = 2,
+    LFM3_FINISH_CANCELLED = 3
+} lfm3_finish_reason_t;
+
+typedef struct lfm3_message {
+    const char* role;     /* "system", "user", or "assistant" */
+    const char* content;  /* UTF-8 text (non-null) */
+} lfm3_message_t;
+
+typedef struct lfm3_generate_options {
+    int32_t max_new_tokens;      /* -1 = no artificial cap (until EOS or usable context), else 1..context_capacity */
+    int32_t do_sample;           /* -1 = model package default, 0 = false, 1 = true */
+    float temperature;           /* NaN = model package default */
+    float top_p;                 /* NaN = model package default */
+    int32_t top_k;               /* -1 = model package default */
+    float repetition_penalty;    /* NaN = model package default */
+    int32_t thinking;            /* 0 = false (default), 1 = true */
+    uint64_t seed;               /* 0 = model package default */
+    lfm3_cache_t* past_key_values;
+} lfm3_generate_options_t;
+
+typedef struct lfm3_result {
+    char* text;
+    char* thinking;
+    lfm3_finish_reason_t finish_reason;
+} lfm3_result_t;
+
+typedef struct lfm3_stream_event {
+    const char* delta;
+    const char* text;
+    const char* thinking_delta;
+    const char* thinking;
+    lfm3_finish_reason_t finish_reason;
+} lfm3_stream_event_t;
+
+LFM3_API const char* lfm3_sdk_version(void);
+LFM3_API lfm3_generate_options_t lfm3_generate_options_default(void);
+
+LFM3_API lfm3_status_t lfm3_model_open(const char* model_dir,
+                                       pandora_runtime_t* runtime,
+                                       lfm3_model_t** out_model,
+                                       char* err_buf,
+                                       size_t err_cap);
+LFM3_API lfm3_status_t lfm3_model_open_ex(const char* model_dir,
+                                          pandora_runtime_t* runtime,
+                                          uint32_t max_concurrency,
+                                          lfm3_model_t** out_model,
+                                          char* err_buf,
+                                          size_t err_cap);
+LFM3_API void lfm3_model_destroy(lfm3_model_t* model);
+
+LFM3_API lfm3_status_t lfm3_model_capabilities_json(const lfm3_model_t* model,
+                                                    char* out_buf,
+                                                    size_t out_cap);
+
+LFM3_API lfm3_status_t lfm3_model_last_statistics_json(const lfm3_model_t* model,
+                                                       char* out_buf,
+                                                       size_t out_cap);
+
+LFM3_API lfm3_status_t lfm3_count_tokens_json(lfm3_model_t* model,
+                                              const lfm3_message_t* messages,
+                                              size_t num_messages,
+                                              const lfm3_generate_options_t* options,
+                                              char* out_json,
+                                              size_t out_cap,
+                                              char* err_buf,
+                                              size_t err_cap);
+
+LFM3_API lfm3_status_t lfm3_cache_create(lfm3_model_t* model,
+                                         lfm3_cache_t** out_cache,
+                                         char* err_buf,
+                                         size_t err_cap);
+LFM3_API void lfm3_cache_destroy(lfm3_cache_t* cache);
+
+LFM3_API lfm3_status_t lfm3_cache_query_json(lfm3_cache_t* cache,
+                                             char* out_json,
+                                             size_t out_cap,
+                                             char* err_buf,
+                                             size_t err_cap);
+
+/* Rebuilds a cache into a NEW cache handle; caller closes the old handle separately.
+ *   system_text == NULL  -> use default system prompt ("You are a helpful assistant trained by Liquid AI.")
+ *   system_text != NULL  -> use custom system prompt ("" or whitespace renders an empty system segment)
+ *   retain_from_turn     -> 0-based turn index to retain from (equal to turn count keeps 0 turns). */
+LFM3_API lfm3_status_t lfm3_cache_rebuild(lfm3_cache_t* cache,
+                                          const char* system_text,
+                                          uint32_t retain_from_turn,
+                                          lfm3_cache_t** out_new_cache,
+                                          char* err_buf,
+                                          size_t err_cap);
+
+LFM3_API lfm3_status_t lfm3_cache_save(lfm3_cache_t* cache,
+                                       const char* dir,
+                                       char* out_json,
+                                       size_t out_cap,
+                                       char* err_buf,
+                                       size_t err_cap);
+
+LFM3_API lfm3_status_t lfm3_cache_load(lfm3_model_t* model,
+                                       const char* dir,
+                                       lfm3_cache_t** out_cache,
+                                       char* err_buf,
+                                       size_t err_cap);
+
+LFM3_API lfm3_status_t lfm3_stream_create(lfm3_model_t* model,
+                                          const lfm3_message_t* messages,
+                                          size_t num_messages,
+                                          const lfm3_generate_options_t* options,
+                                          lfm3_stream_t** out_stream,
+                                          char* err_buf,
+                                          size_t err_cap);
+
+/* Returns 1 when an event was written, 0 when the stream ended cleanly,
+ * or < 0 (-(int)lfm3_status_t) on error. */
+LFM3_API int lfm3_stream_next(lfm3_stream_t* stream,
+                              lfm3_stream_event_t* out_event,
+                              char* err_buf,
+                              size_t err_cap);
+
+LFM3_API void lfm3_stream_cancel(lfm3_stream_t* stream);
+LFM3_API lfm3_status_t lfm3_stream_statistics_json(const lfm3_stream_t* stream,
+                                                   char* out_buf,
+                                                   size_t out_cap);
+LFM3_API void lfm3_stream_destroy(lfm3_stream_t* stream);
+
+LFM3_API lfm3_status_t lfm3_generate(lfm3_model_t* model,
+                                     const lfm3_message_t* messages,
+                                     size_t num_messages,
+                                     const lfm3_generate_options_t* options,
+                                     lfm3_result_t* out_result,
+                                     char* err_buf,
+                                     size_t err_cap);
+
+LFM3_API void lfm3_result_free(lfm3_result_t* result);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* PANDORA_LFM3_1P7B_H */
