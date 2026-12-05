@@ -24,8 +24,8 @@ sh openai/examples/curl/text_chat.sh
 POST http://localhost:7860/v1/chat/completions
 {"model": "lfm3-1.7b", "max_tokens": 128, "messages": [{"role": "user", "content": "My name is Alice. What is the capital of France?"}]}
 
-answer: The capital of France is Paris. Let me know if you'd like to learn more about it!
-usage: {'prompt_tokens': 38, 'completion_tokens': 20, 'total_tokens': 58, 'prompt_tokens_details': {'cached_tokens': 4}}
+answer: The capital of France is Paris. Let me know if you'd like to know anything else about Paris or other topics.
+usage: {'prompt_tokens': 38, 'completion_tokens': 24, 'total_tokens': 62, 'prompt_tokens_details': {'cached_tokens': 4}}
 ```
 
 Or with the OpenAI Python client:
@@ -37,7 +37,7 @@ python openai/examples/python/text_chat.py
 
 ```text
 User: My name is Alice. What is the capital of France?
-Assistant: The capital of France is Paris. Let me know if you'd like to learn more about it!
+Assistant: The capital of France is Paris. Let me know if you'd like to know anything else about Paris or other topics.
 finish_reason: stop
 ```
 
@@ -79,7 +79,7 @@ Runnable: [conversation.py](examples/python/conversation.py) saves one and print
 ## Web page
 
 Open the printed `https://<device-ip>:7860/?token=…` address on your computer and accept the certificate warning once.
-The page takes text prompts, supports optional thinking mode, and uses greedy decoding by default (`do_sample=False`, `repetition_penalty=1.0`; optional sampling parameters can be adjusted in the page panel) and the default system prompt (`"You are a helpful assistant trained by Liquid AI."`).
+The page takes text prompts, supports optional thinking mode, and uses greedy decoding by default (`do_sample=False`, no penalties; sampling parameters, `seed`, `presence_penalty` and `frequency_penalty` can be adjusted in the page panel) and the default system prompt (`"You are a helpful assistant trained by Liquid AI."`).
 `--max-tokens N` sets the longest reply on the page (default `0`); `--max-tokens 0` lets a reply run to its end or to the
 remaining context.
 

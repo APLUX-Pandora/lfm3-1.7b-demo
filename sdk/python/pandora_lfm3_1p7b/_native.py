@@ -29,6 +29,8 @@ class Lfm3GenerateOptions(C.Structure):
         ("thinking", C.c_int32),
         ("seed", C.c_uint64),
         ("past_key_values", C.c_void_p),
+        ("presence_penalty", C.c_float),
+        ("frequency_penalty", C.c_float),
     ]
 
 

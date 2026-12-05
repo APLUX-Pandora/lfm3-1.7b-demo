@@ -50,14 +50,16 @@ typedef struct lfm3_message {
 
 typedef struct lfm3_generate_options {
     int32_t max_new_tokens;      /* -1 = no artificial cap (until EOS or usable context), else 1..context_capacity */
-    int32_t do_sample;           /* -1 = model package default, 0 = false, 1 = true */
-    float temperature;           /* NaN = model package default */
-    float top_p;                 /* NaN = model package default */
-    int32_t top_k;               /* -1 = model package default */
-    float repetition_penalty;    /* NaN = model package default */
+    int32_t do_sample;           /* -1 = default (0, greedy), 0 = false, 1 = true */
+    float temperature;           /* NaN = default (1.0) */
+    float top_p;                 /* NaN = default (1.0) */
+    int32_t top_k;               /* -1 = default (0, off) */
+    float repetition_penalty;    /* NaN = default (1.0, off); > 0 */
     int32_t thinking;            /* 0 = false (default), 1 = true */
-    uint64_t seed;               /* 0 = model package default */
+    uint64_t seed;               /* 0 = default (42); else the low 31 bits, bit 63 marks an explicit seed 0 */
     lfm3_cache_t* past_key_values;
+    float presence_penalty;      /* NaN = default (0, off); -2..2, generated tokens only */
+    float frequency_penalty;     /* NaN = default (0, off); -2..2, generated tokens only */
 } lfm3_generate_options_t;
 
 typedef struct lfm3_result {

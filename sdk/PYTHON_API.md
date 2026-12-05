@@ -19,8 +19,8 @@ with LanguageModel.from_pretrained("models") as model:
 | `LanguageModel.from_pretrained` | `(model_dir, *, runtime=None, max_concurrency=1)` | `LanguageModel` | Load a model folder (with optional multi-slot concurrency) |
 | `LanguageModel.capabilities` | property | `Mapping[str, Any]` | Read-only capability map |
 | `LanguageModel.max_concurrency` | property | `int` | Configured concurrent slot limit (`>= 1`) |
-| `LanguageModel.generate` | `(messages, *, max_new_tokens=None, do_sample=None, temperature=None, top_p=None, top_k=None, repetition_penalty=None, thinking=False, return_audio=False, seed=None, past_key_values=None)` | `GenerationResult` | Run a complete generation request |
-| `LanguageModel.generate_stream` | `(messages, *, max_new_tokens=None, do_sample=None, temperature=None, top_p=None, top_k=None, repetition_penalty=None, thinking=False, return_audio=False, seed=None, past_key_values=None)` | `GenerationStream` | Stream incremental generation updates |
+| `LanguageModel.generate` | `(messages, *, max_new_tokens=None, do_sample=None, temperature=None, top_p=None, top_k=None, repetition_penalty=None, presence_penalty=None, frequency_penalty=None, thinking=False, return_audio=False, seed=None, past_key_values=None)` | `GenerationResult` | Run a complete generation request |
+| `LanguageModel.generate_stream` | `(messages, *, max_new_tokens=None, do_sample=None, temperature=None, top_p=None, top_k=None, repetition_penalty=None, presence_penalty=None, frequency_penalty=None, thinking=False, return_audio=False, seed=None, past_key_values=None)` | `GenerationStream` | Stream incremental generation updates |
 | `LanguageModel.count_tokens` | `(messages, *, thinking=False, return_audio=False, past_key_values=None, max_new_tokens=None)` | `Mapping[str, Any]` | Count prompt tokens and context fit without running inference |
 | `LanguageModel.close` | `()` | `None` | Release the model; safe to call twice |
 | `DynamicCache` | `()` | `DynamicCache` | Create a reusable multi-turn cache |
@@ -45,10 +45,12 @@ with LanguageModel.from_pretrained("models") as model:
 | `temperature` | `float \| None` | `None` | `> 0` | Sampling temperature; `None` defaults to `1.0` when `do_sample=True`. Raises `InvalidInputError` when effective `do_sample=False` |
 | `top_p` | `float \| None` | `None` | `(0, 1]` | Nucleus sampling cutoff; `None` defaults to `1.0` when `do_sample=True`. Raises `InvalidInputError` when effective `do_sample=False` |
 | `top_k` | `int \| None` | `None` | `>= 1` | Top-k sampling cutoff; `None` disables top-k filtering (`0`) when `do_sample=True`. Raises `InvalidInputError` when effective `do_sample=False` |
-| `repetition_penalty` | `float \| None` | `None` | `> 0` | Repetition penalty; `None` defaults to `1.0` (disabled) |
+| `repetition_penalty` | `float \| None` | `None` | `> 0` | Repetition penalty over the last 64 tokens of the full sequence (prompt, earlier turns and generated tokens); `None` defaults to `1.0` (disabled). Applies under greedy decoding too |
+| `presence_penalty` | `float \| None` | `None` | `-2..2` | OpenAI presence penalty over the generated tokens among the last 64; `None` defaults to `0` (disabled) |
+| `frequency_penalty` | `float \| None` | `None` | `-2..2` | OpenAI frequency penalty over the generated tokens among the last 64; `None` defaults to `0` (disabled) |
 | `thinking` | `bool` | `False` | `True` / `False` | Enable thinking mode; reasoning is returned in `thinking` / `thinking_delta` |
 | `return_audio` | `bool` | `False` | `False` | Not supported by this text-only model; passing `True` raises `UnsupportedFeatureError` |
-| `seed` | `int \| None` | `None` | `>= 0` | Optional random seed; `None` uses the model default |
+| `seed` | `int \| None` | `None` | `>= 0` | Random seed for `do_sample=True`, applied at the start of every request (the low 31 bits are used); `None` uses `42`. The same seed and input give the same output at any `max_concurrency`; no effect under greedy decoding |
 | `past_key_values` | `DynamicCache \| None` | `None` | `DynamicCache` | Multi-turn cache bound to the same `LanguageModel` instance |
 
 ### `count_tokens`

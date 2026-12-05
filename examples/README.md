@@ -30,7 +30,7 @@ Output:
 
 ```text
 User: My name is Alice. What is the capital of France?
-Assistant: The capital of France is Paris. Let me know if you'd like to learn more about it!
+Assistant: The capital of France is Paris. Let me know if you'd like to know anything else about Paris or other topics.
 finish_reason: stop
 ```
 
@@ -50,13 +50,10 @@ Thinking: We need to answer the user's question: "How many letters are in the wo
 ...
 Answer: The word **"strawberry"** has **10 letters**.
 
-Looking at the letters:
-**S, T, R, A, W, B, E, R, R, Y**
+The letters that repeat are:
+- **r** appears **three times** (in positions 3, 8, and 9).
 
-- **R** appears **three times** (positions 3, 8, and 9).
-- All other letters (**S, T, A, W, B, E, Y**) appear only once.
-
-So the only repeating letter is **R**, and it repeats **three times**.
+All other letters (s, t, a, w, b, e, y) appear only once. So **r** is the only repeating letter.
 finish_reason: stop
 ```
 
@@ -72,11 +69,11 @@ Output:
 
 ```text
 Turn 1: Alice, welcome to Rome! How can I help you today?
-cache after turn 1: {'context_capacity': 8192, 'context_usable_tokens': 8158, 'logical_history_tokens': 47, 'remaining_tokens': 8143, 'turns': 1, 'valid': True}
+cache after turn 1: {'context_capacity': 8192, 'context_usable_tokens': 8158, 'logical_history_tokens': 47, 'remaining_tokens': 8111, 'turns': 1, 'valid': True}
 Turn 2: Your name is Alice and you live in Rome.
 Turn 2 stats: cached=47, new_prefill=22
-rebuilt cache: {'context_capacity': 8192, 'context_usable_tokens': 8158, 'logical_history_tokens': 44, 'remaining_tokens': 8146, 'turns': 1, 'valid': True}
-Turn 3 (rebuilt): HELLO! I AM ALICE. WELCOME TO ROME. HOW CAN I HELP YOU TODAY?
+rebuilt cache: {'context_capacity': 8192, 'context_usable_tokens': 8158, 'logical_history_tokens': 44, 'remaining_tokens': 8114, 'turns': 1, 'valid': True}
+Turn 3 (rebuilt): HELLO! MY NAME IS ALICE AND I LIVE IN ROME. HOW CAN I HELP YOU TODAY?
 ```
 
 ### snapshot_chat.py
@@ -90,11 +87,11 @@ python examples/python/snapshot_chat.py
 Output:
 
 ```text
-Turn 1: I'm an LFM3 model, and I can help you with many things. I can help with writing, coding, summarization, question answering, translation, and general reasoning. I am built for efficient inference on real hardware, with a focus on on-device efficiency.
-Saved snapshot: {'history_tokens': 94, 'turns': 1}
+Turn 1: I'm an LFM3 model, and I can help you with many things. I can help with writing, coding, summarization, question answering, translation, and general reasoning. I am built for efficient inference, including on-device scenarios.
+Saved snapshot: {'history_tokens': 88, 'turns': 1}
 Unrelated request: The color blue.
-Turn 2 (restored): You said your name is Alice and you live in Rome. So I am Alice, living in Rome.
-cached_tokens: 94
+Turn 2 (restored): You said your name is Alice and your city is Rome. Would you like to set a reminder or get help with something specific?
+cached_tokens: 88
 ```
 
 ### token_count.py
@@ -147,7 +144,7 @@ examples/c/text_chat models
 Output:
 
 ```text
-Answer: The capital of France is Paris. Let me know if you'd like to learn more about it!
+Answer: The capital of France is Paris. Let me know if you'd like to know anything else about Paris or other topics.
 Finish reason: 1
 ```
 

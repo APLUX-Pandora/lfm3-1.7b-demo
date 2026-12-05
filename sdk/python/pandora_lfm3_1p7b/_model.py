@@ -259,6 +259,8 @@ def _build_options(
     top_p: float | None = None,
     top_k: int | None = None,
     repetition_penalty: float | None = None,
+    presence_penalty: float | None = None,
+    frequency_penalty: float | None = None,
     thinking: bool = False,
     return_audio: bool = False,
     seed: int | None = None,
@@ -314,6 +316,16 @@ def _build_options(
         if not math.isfinite(rep_f) or rep_f <= 0.0:
             raise InvalidInputError("repetition_penalty must be a finite number > 0")
         opts.repetition_penalty = rep_f
+
+    for name, value in (("presence_penalty", presence_penalty), ("frequency_penalty", frequency_penalty)):
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise InvalidInputError(f"{name} must be a number")
+        value_f = float(value)
+        if not math.isfinite(value_f) or value_f < -2.0 or value_f > 2.0:
+            raise InvalidInputError(f"{name} must be a finite number in [-2, 2]")
+        setattr(opts, name, value_f)
 
     if seed is not None:
         if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0 or seed > _UINT64_MAX:
@@ -552,6 +564,8 @@ class LanguageModel:
         top_p: float | None = None,
         top_k: int | None = None,
         repetition_penalty: float | None = None,
+        presence_penalty: float | None = None,
+        frequency_penalty: float | None = None,
         thinking: bool = False,
         return_audio: bool = False,
         seed: int | None = None,
@@ -567,6 +581,8 @@ class LanguageModel:
             top_p=top_p,
             top_k=top_k,
             repetition_penalty=repetition_penalty,
+            presence_penalty=presence_penalty,
+            frequency_penalty=frequency_penalty,
             thinking=thinking,
             return_audio=return_audio,
             seed=seed,
@@ -593,6 +609,8 @@ class LanguageModel:
         top_p: float | None = None,
         top_k: int | None = None,
         repetition_penalty: float | None = None,
+        presence_penalty: float | None = None,
+        frequency_penalty: float | None = None,
         thinking: bool = False,
         return_audio: bool = False,
         seed: int | None = None,
@@ -606,6 +624,8 @@ class LanguageModel:
             top_p=top_p,
             top_k=top_k,
             repetition_penalty=repetition_penalty,
+            presence_penalty=presence_penalty,
+            frequency_penalty=frequency_penalty,
             thinking=thinking,
             return_audio=return_audio,
             seed=seed,
