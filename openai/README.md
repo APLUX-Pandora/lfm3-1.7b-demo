@@ -9,7 +9,8 @@ On the device, from the Demo root, after [Install](../README.md#1-install) and [
 
 ```bash
 sh openai/start.sh            # API + Web page (default)
-sh openai/start.sh --no-web   # API only
+sh openai/start.sh --no-web       # API only
+sh openai/start.sh --async-init   # faster multi-shard model loading (default: off)
 ```
 
 Leave it running. In a second terminal on the device, enter the Demo root, activate the environment and call it with curl:
@@ -53,6 +54,7 @@ Run them the same way as `text_chat.py`.
 | [python/conversation.py](examples/python/conversation.py) | Multi-turn; save the conversation and load it later (SDK: `kv_cache_chat.py` / `snapshot_chat.py`) |
 | [python/concurrent_chat.py](examples/python/concurrent_chat.py) | Concurrent streaming requests and isolated multi-turn conversations (start with `--max-concurrency 2`) |
 | [python/context_control.py](examples/python/context_control.py) | Inspect per-turn context usage, reset KV cache while keeping displayed history, and continue with a new system prompt |
+| [python/async_init.py](examples/python/async_init.py) | Streaming text chat against a server started with `--async-init` (faster multi-shard model loading) |
 | [curl/text_chat.sh](examples/curl/text_chat.sh) | Text with curl |
 
 SDK examples with no HTTP counterpart:
@@ -107,5 +109,7 @@ python openai/examples/python/text_chat.py
 - Context length is 8,192 tokens (8,158 usable); text-only (no image, audio, or tool calling). Unsupported parameters are rejected with `unsupported_parameter`.
 - By default one request runs at a time; pass `--max-concurrency N` (for example `sh openai/start.sh --max-concurrency 4`) to serve up to `N` concurrent requests with an `N`-slot hot KV LRU pool (additional requests queue up to 16 deep for 300 s, and requests targeting the same conversation run in order).
   The `N` requests share one copy of the model weights. One request's KV cache sits on the NPU at a time; the others are kept in device memory and swapped in every few tokens, so each stream is slower than a single request while total throughput stays close to it.
+
+- Model loading is synchronous by default (`async_init=False`). Pass `--async-init` (for example `sh openai/start.sh --async-init`) to opt in to asynchronous multi-shard QNN context initialization for faster startup.
 
 See [HTTP_API.md](HTTP_API.md) for every endpoint, field and error.

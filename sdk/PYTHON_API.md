@@ -16,7 +16,7 @@ with LanguageModel.from_pretrained("models") as model:
 
 | Name | Signature | Returns | Purpose |
 | --- | --- | --- | --- |
-| `LanguageModel.from_pretrained` | `(model_dir, *, runtime=None, max_concurrency=1)` | `LanguageModel` | Load a model folder (with optional multi-slot concurrency) |
+| `LanguageModel.from_pretrained` | `(model_dir, *, runtime=None, max_concurrency=1, async_init=False)` | `LanguageModel` | Load a model folder (with optional multi-slot concurrency and async context init) |
 | `LanguageModel.capabilities` | property | `Mapping[str, Any]` | Read-only capability map |
 | `LanguageModel.max_concurrency` | property | `int` | Configured concurrent slot limit (`>= 1`) |
 | `LanguageModel.generate` | `(messages, *, max_new_tokens=None, do_sample=None, temperature=None, top_p=None, top_k=None, repetition_penalty=None, presence_penalty=None, frequency_penalty=None, thinking=False, return_audio=False, seed=None, past_key_values=None)` | `GenerationResult` | Run a complete generation request |
@@ -35,6 +35,15 @@ with LanguageModel.from_pretrained("models") as model:
 | `GenerationStream.close` | `()` | `None` | Release stream resources; safe to call twice |
 
 ## Parameters
+
+### `LanguageModel.from_pretrained`
+
+| Parameter | Type | Default | Range / unit | Meaning |
+| --- | --- | --- | --- | --- |
+| `model_dir` | `str \| os.PathLike[str]` | required | directory path | Model folder containing `models.json`, shared resources, and the device target |
+| `runtime` | `Runtime \| None` | `None` | `Runtime` or `None` | Optional external runtime configuration; `None` uses the SDK default runtime |
+| `max_concurrency` | `int` | `1` | `>= 1` | Maximum concurrent inference slots sharing one copy of model weights (`hot_slots=1` on 32-bit DSP PD SoCs) |
+| `async_init` | `bool` | `False` | `True` / `False` | Opt-in asynchronous QNN context initialization to speed up multi-shard model loading; non-`bool` raises `InvalidInputError`. Exposed in `model.capabilities["async_init"]` |
 
 ### `generate` and `generate_stream`
 
@@ -125,7 +134,7 @@ To stop a stream early, call `stream.cancel()` and exit the `with` block; partia
 
 ## Advanced
 
-- **Capabilities**: inspect `model.capabilities` (read-only mapping) for `context_capacity` (`8192`), `context_usable_tokens` (`8158`), `default_system_prompt`, `thinking`, `thinking_history` (`"upstream"`), and cache features.
+- **Capabilities**: inspect `model.capabilities` (read-only mapping) for `context_capacity` (`8192`), `context_usable_tokens` (`8158`), `default_system_prompt`, `async_init` (`True` / `False`), `thinking`, `thinking_history` (`"upstream"`), and cache features.
 - **System prompt**: omitting a `system` message uses `"You are a helpful assistant trained by Liquid AI."`. Passing `{"role": "system", "content": ""}` renders an explicit empty system segment. A `system` message is only allowed as `messages[0]` on a fresh conversation.
 - **Multi-turn cache and snapshots**: pass `past_key_values=DynamicCache()` across turns, call `cache.query()` (including per-turn `system_tokens` and `turn_tokens`), `cache.reset()` (clears the conversation immediately without touching the NPU so you can restart or re-seed a trimmed history), `cache.rebuild(...)` (which returns a new cache; close the old one separately), or persist across sessions with `cache.save(dir)` and `DynamicCache.load(dir, model)`.
 - **Hardware settings**: see [Runtime](RUNTIME_API.md) for CPU affinity, QNN performance mode, priority and NPU device selection.

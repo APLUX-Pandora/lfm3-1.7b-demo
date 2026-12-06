@@ -84,6 +84,11 @@ def get_lib() -> C.CDLL:
         ]
         lib.lfm3_model_open_ex.restype = C.c_int32
 
+        lib.lfm3_model_open_json.argtypes = [
+            C.c_char_p, C.c_void_p, C.c_char_p, C.POINTER(C.c_void_p), C.c_char_p, C.c_size_t,
+        ]
+        lib.lfm3_model_open_json.restype = C.c_int32
+
         lib.lfm3_model_destroy.argtypes = [C.c_void_p]
         lib.lfm3_model_destroy.restype = None
 

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Starts the OpenAI-compatible server and the Web page:
-#   sh openai/start.sh [--no-web] [--host H] [--port P] [--max-tokens N] [--max-concurrency N] [--api-key-file F] [--tls-cert C --tls-key K]
+#   sh openai/start.sh [--no-web] [--host H] [--port P] [--max-tokens N] [--max-concurrency N] [--async-init] [--api-key-file F] [--tls-cert C --tls-key K]
 set -eu
 DEMO_REPO=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 LFM3_PYTHON=${LFM3_PYTHON:-$DEMO_REPO/.venv/bin/python}

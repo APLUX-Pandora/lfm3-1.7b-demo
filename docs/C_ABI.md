@@ -15,7 +15,7 @@ cc -std=c99 -I sdk/include your_app.c -L sdk/lib -L"$runtime_dir" -Wl,--no-as-ne
 
 ```text
 pandora_runtime_create (optional)
-  -> lfm3_model_open
+  -> lfm3_model_open / lfm3_model_open_ex / lfm3_model_open_json
      -> lfm3_cache_create / lfm3_cache_load (optional)
      -> lfm3_generate  OR  lfm3_stream_create -> lfm3_stream_next ... -> lfm3_stream_destroy
      -> lfm3_result_free (for lfm3_generate)
@@ -36,8 +36,9 @@ Destroy handles in reverse order. If `lfm3_generate` or `lfm3_stream_create` fai
 | `lfm3_generate_options_default` | Return an initialized default `lfm3_generate_options_t` | `lfm3_generate_options_t` |
 | `lfm3_model_open` | Open a model folder with an optional external `pandora_runtime_t*` | `lfm3_status_t` |
 | `lfm3_model_open_ex` | Open a model folder with an optional external `pandora_runtime_t*` and `max_concurrency` (`>= 1`) | `lfm3_status_t` |
+| `lfm3_model_open_json` | Open a model folder with an optional external `pandora_runtime_t*` and JSON options (`max_concurrency` default `1`, `async_init` boolean default `false`; non-boolean returns `LFM3_ERROR_INVALID_ARGUMENT`) | `lfm3_status_t` |
 | `lfm3_model_destroy` | Destroy a model handle (`NULL`-safe) | `void` |
-| `lfm3_model_capabilities_json` | Write the model capability JSON into `out_buf` | `lfm3_status_t` |
+| `lfm3_model_capabilities_json` | Write the model capability JSON (including `max_concurrency` and `async_init`) into `out_buf` | `lfm3_status_t` |
 | `lfm3_model_last_statistics_json` | Write the last generation statistics JSON into `out_buf` | `lfm3_status_t` |
 | `lfm3_count_tokens_json` | Count prompt tokens and context fit as JSON without inference | `lfm3_status_t` |
 | `lfm3_cache_create` | Create an empty multi-turn cache bound to `model` | `lfm3_status_t` |

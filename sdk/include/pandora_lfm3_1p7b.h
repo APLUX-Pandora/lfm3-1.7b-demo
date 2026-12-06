@@ -90,6 +90,16 @@ LFM3_API lfm3_status_t lfm3_model_open_ex(const char* model_dir,
                                           lfm3_model_t** out_model,
                                           char* err_buf,
                                           size_t err_cap);
+/* Open a model folder with an optional external runtime and JSON options object.
+ * Supported JSON fields when options_json is non-NULL and non-empty:
+ *   "max_concurrency": integer >= 1 (default 1)
+ *   "async_init": boolean (default false); non-boolean returns LFM3_ERROR_INVALID_ARGUMENT */
+LFM3_API lfm3_status_t lfm3_model_open_json(const char* model_dir,
+                                            pandora_runtime_t* runtime,
+                                            const char* options_json,
+                                            lfm3_model_t** out_model,
+                                            char* err_buf,
+                                            size_t err_cap);
 LFM3_API void lfm3_model_destroy(lfm3_model_t* model);
 
 LFM3_API lfm3_status_t lfm3_model_capabilities_json(const lfm3_model_t* model,

@@ -50,6 +50,11 @@ def main() -> None:
         default=1,
         help="maximum concurrent inference slots (default: 1)",
     )
+    parser.add_argument(
+        "--async-init",
+        action="store_true",
+        help="enable asynchronous multi-shard QNN context initialization (default: off)",
+    )
     parser.add_argument("--api-key-file", default=None, help="file containing API bearer key")
     parser.add_argument("--tls-cert", default=None, help="TLS certificate path")
     parser.add_argument("--tls-key", default=None, help="TLS private key path")
@@ -72,7 +77,9 @@ def main() -> None:
             },
         ],
     )
-    with LanguageModel.from_pretrained(args.models, max_concurrency=args.max_concurrency) as model:
+    with LanguageModel.from_pretrained(
+        args.models, max_concurrency=args.max_concurrency, async_init=args.async_init
+    ) as model:
         serve(
             model,
             model_id="lfm3-1.7b",

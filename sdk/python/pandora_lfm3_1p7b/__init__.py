@@ -20,7 +20,7 @@ from ._model import (
 )
 from ._runtime import CpuOptions, QnnOptions, Runtime, RuntimeNativeError
 
-__version__ = "1.0.1"
+__version__ = "1.1.0"
 
 __all__ = [
     "__version__",

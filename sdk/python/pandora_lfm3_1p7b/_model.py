@@ -36,7 +36,6 @@ _FINISH_REASONS = {
 _ERR_CAP = 1024
 _INT32_MAX = 0x7FFFFFFF
 _UINT32_MAX = 0xFFFFFFFF
-_UINT64_MAX = (1 << 64) - 1
 _SEED_EXPLICIT_BIT = 1 << 63
 
 
@@ -476,6 +475,7 @@ class LanguageModel:
         *,
         runtime: Runtime | None = None,
         max_concurrency: int = 1,
+        async_init: bool = False,
     ) -> LanguageModel:
         if runtime is not None and not isinstance(runtime, Runtime):
             raise InvalidInputError("runtime must be a Runtime instance or None")
@@ -486,13 +486,18 @@ class LanguageModel:
             or max_concurrency > _INT32_MAX
         ):
             raise InvalidInputError("max_concurrency must be a positive integer")
+        if not isinstance(async_init, bool):
+            raise InvalidInputError("async_init must be a bool")
         rt_handle = runtime._native_handle() if runtime is not None else C.c_void_p(0)
         handle = C.c_void_p()
         err = C.create_string_buffer(_ERR_CAP)
-        rc = get_lib().lfm3_model_open_ex(
+        opts_json = json.dumps(
+            {"max_concurrency": max_concurrency, "async_init": async_init}
+        ).encode("utf-8")
+        rc = get_lib().lfm3_model_open_json(
             os.fspath(model_dir).encode("utf-8"),
             rt_handle,
-            max_concurrency,
+            opts_json,
             C.byref(handle),
             err,
             _ERR_CAP,
