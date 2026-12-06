@@ -24,7 +24,8 @@ with LanguageModel.from_pretrained("models") as model:
 | `LanguageModel.count_tokens` | `(messages, *, thinking=False, return_audio=False, past_key_values=None, max_new_tokens=None)` | `Mapping[str, Any]` | Count prompt tokens and context fit without running inference |
 | `LanguageModel.close` | `()` | `None` | Release the model; safe to call twice |
 | `DynamicCache` | `()` | `DynamicCache` | Create a reusable multi-turn cache |
-| `DynamicCache.query` | `()` | `Mapping[str, Any]` | Inspect turn count, history tokens, capacity, remaining tokens and validity |
+| `DynamicCache.query` | `()` | `Mapping[str, Any]` | Inspect turn count, `system_tokens`, `turn_tokens`, history tokens, capacity, remaining tokens and validity |
+| `DynamicCache.reset` | `()` | `None` | Clear conversation state (including system prompt) without touching the NPU; recovers an invalid cache |
 | `DynamicCache.rebuild` | `(*, system=None, retain_from_turn=0)` | `DynamicCache` | Rebuild into a new cache with a new system prompt and/or retained tail turns |
 | `DynamicCache.save` | `(path)` | `Mapping[str, Any]` | Persist KV/recurrent state and history to a directory |
 | `DynamicCache.load` | `(path, model)` | `DynamicCache` | Restore a saved cache bound to `model` |
@@ -50,7 +51,7 @@ with LanguageModel.from_pretrained("models") as model:
 | `frequency_penalty` | `float \| None` | `None` | `-2..2` | OpenAI frequency penalty over the generated tokens among the last 64; `None` defaults to `0` (disabled) |
 | `thinking` | `bool` | `False` | `True` / `False` | Enable thinking mode; reasoning is returned in `thinking` / `thinking_delta` |
 | `return_audio` | `bool` | `False` | `False` | Not supported by this text-only model; passing `True` raises `UnsupportedFeatureError` |
-| `seed` | `int \| None` | `None` | `>= 0` | Random seed for `do_sample=True`, applied at the start of every request (the low 31 bits are used); `None` uses `42`. The same seed and input give the same output at any `max_concurrency`; no effect under greedy decoding |
+| `seed` | `int \| None` | `None` | `0..2147483647` | Random seed for `do_sample=True`, applied at the start of every request; `None` uses `42`. The same seed and input give the same output at any `max_concurrency`; no effect under greedy decoding |
 | `past_key_values` | `DynamicCache \| None` | `None` | `DynamicCache` | Multi-turn cache bound to the same `LanguageModel` instance |
 
 ### `count_tokens`
@@ -126,6 +127,6 @@ To stop a stream early, call `stream.cancel()` and exit the `with` block; partia
 
 - **Capabilities**: inspect `model.capabilities` (read-only mapping) for `context_capacity` (`8192`), `context_usable_tokens` (`8158`), `default_system_prompt`, `thinking`, `thinking_history` (`"upstream"`), and cache features.
 - **System prompt**: omitting a `system` message uses `"You are a helpful assistant trained by Liquid AI."`. Passing `{"role": "system", "content": ""}` renders an explicit empty system segment. A `system` message is only allowed as `messages[0]` on a fresh conversation.
-- **Multi-turn cache and snapshots**: pass `past_key_values=DynamicCache()` across turns, call `cache.query()`, `cache.rebuild(...)` (which returns a new cache; close the old one separately), or persist across sessions with `cache.save(dir)` and `DynamicCache.load(dir, model)`.
+- **Multi-turn cache and snapshots**: pass `past_key_values=DynamicCache()` across turns, call `cache.query()` (including per-turn `system_tokens` and `turn_tokens`), `cache.reset()` (clears the conversation immediately without touching the NPU so you can restart or re-seed a trimmed history), `cache.rebuild(...)` (which returns a new cache; close the old one separately), or persist across sessions with `cache.save(dir)` and `DynamicCache.load(dir, model)`.
 - **Hardware settings**: see [Runtime](RUNTIME_API.md) for CPU affinity, QNN performance mode, priority and NPU device selection.
 - **Runnable examples**: see [examples](../examples/README.md).

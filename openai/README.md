@@ -52,6 +52,7 @@ Run them the same way as `text_chat.py`.
 | [python/thinking_chat.py](examples/python/thinking_chat.py) | Thinking mode (`reasoning_effort="low"`), streamed |
 | [python/conversation.py](examples/python/conversation.py) | Multi-turn; save the conversation and load it later (SDK: `kv_cache_chat.py` / `snapshot_chat.py`) |
 | [python/concurrent_chat.py](examples/python/concurrent_chat.py) | Concurrent streaming requests and isolated multi-turn conversations (start with `--max-concurrency 2`) |
+| [python/context_control.py](examples/python/context_control.py) | Inspect per-turn context usage, reset KV cache while keeping displayed history, and continue with a new system prompt |
 | [curl/text_chat.sh](examples/curl/text_chat.sh) | Text with curl |
 
 SDK examples with no HTTP counterpart:
@@ -105,6 +106,6 @@ python openai/examples/python/text_chat.py
 
 - Context length is 8,192 tokens (8,158 usable); text-only (no image, audio, or tool calling). Unsupported parameters are rejected with `unsupported_parameter`.
 - By default one request runs at a time; pass `--max-concurrency N` (for example `sh openai/start.sh --max-concurrency 4`) to serve up to `N` concurrent requests with an `N`-slot hot KV LRU pool (additional requests queue up to 16 deep for 300 s, and requests targeting the same conversation run in order).
-  The `N` requests share one copy of the model weights. One request's KV cache sits on the NPU at a time; the others are kept in device memory and swapped in every few tokens, so each stream is slower than a single request while total throughput stays close to it. This works the same on QCS8550, QCS9075, QCS8625 and QCS8275.
+  The `N` requests share one copy of the model weights. One request's KV cache sits on the NPU at a time; the others are kept in device memory and swapped in every few tokens, so each stream is slower than a single request while total throughput stays close to it.
 
 See [HTTP_API.md](HTTP_API.md) for every endpoint, field and error.

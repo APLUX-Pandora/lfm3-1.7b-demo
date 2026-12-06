@@ -26,7 +26,7 @@ pandora_runtime_create (optional)
 
 Destroy handles in reverse order. If `lfm3_generate` or `lfm3_stream_create` fails with an argument or context error, the model and any attached cache remain valid and can be retried after fixing the input. On a cancelled or length-limited stream, partial output is committed to the attached cache; on a backend error, the failed turn is rolled back.
 
-`lfm3_generate_options_default()` sets `max_new_tokens=-1`, `do_sample=-1`, `temperature=NaN`, `top_p=NaN`, `top_k=-1`, `repetition_penalty=NaN`, `thinking=0`, `seed=0`, `presence_penalty=NaN`, `frequency_penalty=NaN`, resolving to greedy decoding by default (`do_sample=0`, `temperature=1.0`, `top_p=1.0`, `top_k=0`, `repetition_penalty=1.0`, `presence_penalty=0`, `frequency_penalty=0`). `seed=0` samples with seed 42; any other value uses its low 31 bits, and bit 63 marks an explicit seed 0. `presence_penalty` and `frequency_penalty` must be in `[-2, 2]`. Penalties look at the last 64 tokens of the full sequence; `presence_penalty` and `frequency_penalty` count only generated tokens. Passing explicit `temperature`, `top_p`, or `top_k` while effective `do_sample == 0` returns `LFM3_ERROR_INVALID_ARGUMENT`.
+`lfm3_generate_options_default()` sets `max_new_tokens=-1`, `do_sample=-1`, `temperature=NaN`, `top_p=NaN`, `top_k=-1`, `repetition_penalty=NaN`, `thinking=0`, `seed=0`, `presence_penalty=NaN`, `frequency_penalty=NaN`, resolving to greedy decoding by default (`do_sample=0`, `temperature=1.0`, `top_p=1.0`, `top_k=0`, `repetition_penalty=1.0`, `presence_penalty=0`, `frequency_penalty=0`). `seed=0` samples with seed 42; explicit seeds use `1..2147483647`, bit 63 marks an explicit seed 0, and bits 31..62 must be 0. `presence_penalty` and `frequency_penalty` must be in `[-2, 2]`. Penalties look at the last 64 tokens of the full sequence; `presence_penalty` and `frequency_penalty` count only generated tokens. Passing explicit `temperature`, `top_p`, or `top_k` while effective `do_sample == 0` returns `LFM3_ERROR_INVALID_ARGUMENT`.
 
 ## Functions
 
@@ -42,7 +42,8 @@ Destroy handles in reverse order. If `lfm3_generate` or `lfm3_stream_create` fai
 | `lfm3_count_tokens_json` | Count prompt tokens and context fit as JSON without inference | `lfm3_status_t` |
 | `lfm3_cache_create` | Create an empty multi-turn cache bound to `model` | `lfm3_status_t` |
 | `lfm3_cache_destroy` | Destroy a cache handle (`NULL`-safe) | `void` |
-| `lfm3_cache_query_json` | Write cache status JSON (`turns`, tokens, capacity, `valid`) | `lfm3_status_t` |
+| `lfm3_cache_query_json` | Write cache status JSON (`turns`, `system_tokens`, `turn_tokens`, capacity, `valid`) | `lfm3_status_t` |
+| `lfm3_cache_reset` | Clear conversation state (including system prompt) without touching the NPU | `lfm3_status_t` |
 | `lfm3_cache_rebuild` | Rebuild a cache into a new cache handle with a new system prompt and/or `retain_from_turn` | `lfm3_status_t` |
 | `lfm3_cache_save` | Persist cache state and history to a directory | `lfm3_status_t` |
 | `lfm3_cache_load` | Restore a saved cache bound to `model` | `lfm3_status_t` |

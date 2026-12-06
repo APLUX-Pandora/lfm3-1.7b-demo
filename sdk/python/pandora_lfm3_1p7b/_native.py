@@ -108,6 +108,9 @@ def get_lib() -> C.CDLL:
         lib.lfm3_cache_query_json.argtypes = [C.c_void_p, C.c_char_p, C.c_size_t, C.c_char_p, C.c_size_t]
         lib.lfm3_cache_query_json.restype = C.c_int32
 
+        lib.lfm3_cache_reset.argtypes = [C.c_void_p, C.c_char_p, C.c_size_t]
+        lib.lfm3_cache_reset.restype = C.c_int32
+
         lib.lfm3_cache_rebuild.argtypes = [
             C.c_void_p, C.c_char_p, C.c_uint32, C.POINTER(C.c_void_p), C.c_char_p, C.c_size_t,
         ]

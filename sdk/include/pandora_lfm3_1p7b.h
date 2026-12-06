@@ -56,7 +56,7 @@ typedef struct lfm3_generate_options {
     int32_t top_k;               /* -1 = default (0, off) */
     float repetition_penalty;    /* NaN = default (1.0, off); > 0 */
     int32_t thinking;            /* 0 = false (default), 1 = true */
-    uint64_t seed;               /* 0 = default (42); else the low 31 bits, bit 63 marks an explicit seed 0 */
+    uint64_t seed;               /* 0 = default (42); else 1..2147483647 (bit 63 marks explicit seed 0; bits 31..62 must be 0) */
     lfm3_cache_t* past_key_values;
     float presence_penalty;      /* NaN = default (0, off); -2..2, generated tokens only */
     float frequency_penalty;     /* NaN = default (0, off); -2..2, generated tokens only */
@@ -120,6 +120,13 @@ LFM3_API lfm3_status_t lfm3_cache_query_json(lfm3_cache_t* cache,
                                              size_t out_cap,
                                              char* err_buf,
                                              size_t err_cap);
+
+/* Clears the conversation state (including system prompt) without touching the NPU.
+ * Recovers a cache whose query() reported valid=false. Returns LFM3_ERROR_BUSY if a
+ * stream is active on this cache. */
+LFM3_API lfm3_status_t lfm3_cache_reset(lfm3_cache_t* cache,
+                                        char* err_buf,
+                                        size_t err_cap);
 
 /* Rebuilds a cache into a NEW cache handle; caller closes the old handle separately.
  *   system_text == NULL  -> use default system prompt ("You are a helpful assistant trained by Liquid AI.")

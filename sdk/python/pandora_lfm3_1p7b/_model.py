@@ -100,16 +100,30 @@ class DynamicCache:
             return MappingProxyType({
                 "turns": 0,
                 "logical_history_tokens": 0,
-                "context_capacity": 8192,
-                "context_usable_tokens": 8158,
-                "remaining_tokens": 8158,
+                "system_tokens": 0,
+                "turn_tokens": [],
+                "context_capacity": 0,
+                "context_usable_tokens": 0,
+                "remaining_tokens": 0,
                 "valid": True,
             })
-        out = C.create_string_buffer(4096)
+        out = C.create_string_buffer(16384)
         err = C.create_string_buffer(_ERR_CAP)
         rc = get_lib().lfm3_cache_query_json(self._handle, out, len(out), err, _ERR_CAP)
         raise_for_status(rc, err.value.decode("utf-8", errors="replace"))
         return MappingProxyType(json.loads(out.value.decode("utf-8")))
+
+    def reset(self) -> None:
+        """Clear all conversation state (including system prompt) without touching the NPU."""
+        if self._closed:
+            raise StateError("DynamicCache is closed")
+        if os.getpid() != self._pid:
+            raise StateError("DynamicCache cannot be used after fork")
+        if self._handle is None:
+            return
+        err = C.create_string_buffer(_ERR_CAP)
+        rc = get_lib().lfm3_cache_reset(self._handle, err, _ERR_CAP)
+        raise_for_status(rc, err.value.decode("utf-8", errors="replace"))
 
     def rebuild(self, *, system: str | None = None, retain_from_turn: int = 0) -> DynamicCache:
         """Rebuild this cache into a NEW DynamicCache (new system prompt and/or retained tail turns).
@@ -328,9 +342,9 @@ def _build_options(
         setattr(opts, name, value_f)
 
     if seed is not None:
-        if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0 or seed > _UINT64_MAX:
-            raise InvalidInputError("seed must be a non-negative 64-bit integer")
-        opts.seed = _SEED_EXPLICIT_BIT | (seed & 0x7FFFFFFF)
+        if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0 or seed > _INT32_MAX:
+            raise InvalidInputError("seed must be a non-negative 32-bit signed integer (0..2147483647)")
+        opts.seed = _SEED_EXPLICIT_BIT | seed
 
     if past_key_values is not None:
         if not isinstance(past_key_values, DynamicCache):
