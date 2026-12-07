@@ -9,7 +9,7 @@ description = "LFM3-1.7B language model inference SDK for Qualcomm NPU"
 readme = "README.md"
 requires-python = ">=3.10,<3.13"
 dependencies = [
-    "pandora-runtime>=1.0.2,<2.0.0",
+    "pandora-runtime>=1.2.0,<2.0.0",
 ]
 
 [tool.setuptools]
