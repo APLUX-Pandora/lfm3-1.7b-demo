@@ -145,5 +145,28 @@ def get_lib() -> C.CDLL:
         lib.lfm3_stream_destroy.argtypes = [C.c_void_p]
         lib.lfm3_stream_destroy.restype = None
 
+        lib.lfm3_count_tokens_request_json.argtypes = [
+            C.c_void_p, C.c_char_p, C.c_void_p, C.c_char_p, C.c_size_t, C.c_char_p, C.c_size_t,
+        ]
+        lib.lfm3_count_tokens_request_json.restype = C.c_int32
+
+        lib.lfm3_stream_create_json.argtypes = [
+            C.c_void_p, C.c_char_p, C.c_void_p, C.POINTER(C.c_void_p), C.c_char_p, C.c_size_t,
+        ]
+        lib.lfm3_stream_create_json.restype = C.c_int32
+
+        lib.lfm3_stream_next_json.argtypes = [
+            C.c_void_p, C.POINTER(C.c_void_p), C.c_char_p, C.c_size_t,
+        ]
+        lib.lfm3_stream_next_json.restype = C.c_int32
+
+        lib.lfm3_generate_json.argtypes = [
+            C.c_void_p, C.c_char_p, C.c_void_p, C.POINTER(C.c_void_p), C.c_char_p, C.c_size_t,
+        ]
+        lib.lfm3_generate_json.restype = C.c_int32
+
+        lib.lfm3_string_free.argtypes = [C.c_void_p]
+        lib.lfm3_string_free.restype = None
+
         _LIB = lib
         return _LIB

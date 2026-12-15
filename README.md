@@ -5,7 +5,7 @@
   <a href="https://github.com/APLUX-Pandora/lfm3-1.7b-demo"><img src="https://img.shields.io/badge/GitHub-LFM3--1.7B-000000?style=for-the-badge&amp;logo=github&amp;logoColor=white&amp;labelColor=555555" alt="GitHub: LFM3-1.7B"></a>
 </p>
 
-On-device text generation and multi-turn conversation SDK for LFM3-1.7B running on Qualcomm NPU devices, with streaming chat, optional thinking mode, reusable KV/recurrent caching, an OpenAI-compatible HTTP API, and a Web UI.
+On-device text generation and multi-turn conversation SDK for LFM3-1.7B running on Qualcomm NPU devices, with streaming chat, optional thinking mode, tool calling, structured JSON output, reusable KV/recurrent caching, an OpenAI-compatible HTTP API, and a Web UI.
 
 Based on [LFM3-1.7B](https://huggingface.co/LiquidAI/LFM3-1.7B).
 
@@ -71,9 +71,22 @@ In the same environment, from the Demo root:
 from pandora_lfm3_1p7b import LanguageModel
 
 with LanguageModel.from_pretrained("models") as model:
-    result = model.generate([{"role": "user", "content": "My name is Alice. What is the capital of France?"}], max_new_tokens=128)
+    result = model.generate(
+        [{"role": "user", "content": "My name is Alice. What is the capital of France?"}],
+        max_new_tokens=128,
+        do_sample=True,
+        temperature=0.1,
+        top_k=50,
+        repetition_penalty=1.1,
+    )
     print(result.text, result.finish_reason)
 ```
+
+Omitting sampling parameters defaults to greedy decoding. Recommended sampling profile (from `models.json`):
+
+| Mode | `do_sample` | `temperature` | `top_k` | `repetition_penalty` |
+| --- | --- | --- | --- | --- |
+| Default | `True` | `0.1` | `50` | `1.1` |
 
 More in the [Python API](sdk/PYTHON_API.md) and [examples](examples/README.md).
 
@@ -101,11 +114,13 @@ reply = client.chat.completions.create(
     model="lfm3-1.7b",
     messages=[{"role": "user", "content": "My name is Alice. What is the capital of France?"}],
     max_tokens=128,
+    temperature=0.1,
+    extra_body={"top_k": 50, "repetition_penalty": 1.1},
 )
 print(reply.choices[0].message.content)
 ```
 
-More in the [OpenAI API guide](openai/README.md): thinking mode, streaming, multi-turn conversations, curl, and calls from other machines.
+More in the [OpenAI API guide](openai/README.md): tool calling, structured output, thinking mode, streaming, multi-turn conversations, curl, and calls from other machines.
 
 ## Documentation
 

@@ -8,7 +8,14 @@
 from pandora_lfm3_1p7b import LanguageModel
 
 with LanguageModel.from_pretrained("models") as model:
-    result = model.generate([{"role": "user", "content": "My name is Alice. What is the capital of France?"}], max_new_tokens=128)
+    result = model.generate(
+        [{"role": "user", "content": "My name is Alice. What is the capital of France?"}],
+        max_new_tokens=128,
+        do_sample=True,
+        temperature=0.1,
+        top_k=50,
+        repetition_penalty=1.1,
+    )
     print(result.text, result.finish_reason)
 ```
 
@@ -19,9 +26,9 @@ with LanguageModel.from_pretrained("models") as model:
 | `LanguageModel.from_pretrained` | `(model_dir, *, runtime=None, max_concurrency=1, async_init=False)` | `LanguageModel` | Load a model folder (with optional multi-slot concurrency and async context init) |
 | `LanguageModel.capabilities` | property | `Mapping[str, Any]` | Read-only capability map |
 | `LanguageModel.max_concurrency` | property | `int` | Configured concurrent slot limit (`>= 1`) |
-| `LanguageModel.generate` | `(messages, *, max_new_tokens=None, do_sample=None, temperature=None, top_p=None, top_k=None, repetition_penalty=None, presence_penalty=None, frequency_penalty=None, thinking=False, return_audio=False, seed=None, past_key_values=None)` | `GenerationResult` | Run a complete generation request |
-| `LanguageModel.generate_stream` | `(messages, *, max_new_tokens=None, do_sample=None, temperature=None, top_p=None, top_k=None, repetition_penalty=None, presence_penalty=None, frequency_penalty=None, thinking=False, return_audio=False, seed=None, past_key_values=None)` | `GenerationStream` | Stream incremental generation updates |
-| `LanguageModel.count_tokens` | `(messages, *, thinking=False, return_audio=False, past_key_values=None, max_new_tokens=None)` | `Mapping[str, Any]` | Count prompt tokens and context fit without running inference |
+| `LanguageModel.generate` | `(messages, *, max_new_tokens=None, do_sample=None, temperature=None, top_p=None, top_k=None, repetition_penalty=None, presence_penalty=None, frequency_penalty=None, thinking=False, return_audio=False, seed=None, past_key_values=None, tools=None, tool_choice=None, parallel_tool_calls=True, response_format=None)` | `GenerationResult` | Run a complete generation request |
+| `LanguageModel.generate_stream` | `(messages, *, max_new_tokens=None, do_sample=None, temperature=None, top_p=None, top_k=None, repetition_penalty=None, presence_penalty=None, frequency_penalty=None, thinking=False, return_audio=False, seed=None, past_key_values=None, tools=None, tool_choice=None, parallel_tool_calls=True, response_format=None)` | `GenerationStream` | Stream incremental generation updates |
+| `LanguageModel.count_tokens` | `(messages, *, thinking=False, return_audio=False, past_key_values=None, max_new_tokens=None, tools=None, tool_choice=None, parallel_tool_calls=True)` | `Mapping[str, Any]` | Count prompt tokens and context fit without running inference |
 | `LanguageModel.close` | `()` | `None` | Release the model; safe to call twice |
 | `DynamicCache` | `()` | `DynamicCache` | Create a reusable multi-turn cache |
 | `DynamicCache.query` | `()` | `Mapping[str, Any]` | Inspect turn count, `system_tokens`, `turn_tokens`, history tokens, capacity, remaining tokens and validity |
@@ -49,7 +56,7 @@ with LanguageModel.from_pretrained("models") as model:
 
 | Parameter | Type | Default | Range / unit | Meaning |
 | --- | --- | --- | --- | --- |
-| `messages` | `Sequence[Mapping[str, Any]]` | required | non-empty list | Chat messages with `role` (`"system"`, `"user"`, `"assistant"`) and UTF-8 `content` |
+| `messages` | `Sequence[Mapping[str, Any]]` | required | non-empty list | Chat messages with `role` (`"system"`, `"user"`, `"assistant"`, `"tool"`) and UTF-8 `content` (plus optional `tool_calls` on `"assistant"` and `tool_call_id`/`name` on `"tool"`) |
 | `max_new_tokens` | `int \| None` | `None` | `1..context_capacity` or `None` | Maximum tokens to generate; `None` applies no artificial cap and stops at EOS or usable context |
 | `do_sample` | `bool \| None` | `None` | `True` / `False` | Sampling toggle; `None` uses greedy decoding (`False`) |
 | `temperature` | `float \| None` | `None` | `> 0` | Sampling temperature; `None` defaults to `1.0` when `do_sample=True`. Raises `InvalidInputError` when effective `do_sample=False` |
@@ -62,6 +69,12 @@ with LanguageModel.from_pretrained("models") as model:
 | `return_audio` | `bool` | `False` | `False` | Not supported by this text-only model; passing `True` raises `UnsupportedFeatureError` |
 | `seed` | `int \| None` | `None` | `0..2147483647` | Random seed for `do_sample=True`, applied at the start of every request; `None` uses `42`. The same seed and input give the same output at any `max_concurrency`; no effect under greedy decoding |
 | `past_key_values` | `DynamicCache \| None` | `None` | `DynamicCache` | Multi-turn cache bound to the same `LanguageModel` instance |
+| `tools` | `Sequence[Mapping[str, Any]] \| None` | `None` | OpenAI function tools list | Function tool definitions (`{"type": "function", "function": {"name", "description", "parameters"}}`) |
+| `tool_choice` | `str \| Mapping[str, Any] \| None` | `None` | `"auto"`, `"none"`, `"required"`, or `{"type": "function", "function": {"name": ...}}` | Controls whether and which tool may be called; `None` defaults to `"auto"` when `tools` is provided |
+| `parallel_tool_calls` | `bool` | `True` | `True` / `False` | Allow emitting multiple tool calls in a single turn; non-`bool` raises `InvalidInputError` |
+| `response_format` | `Mapping[str, Any] \| None` | `None` | `{"type": "text" \| "json_object" \| "json_schema", ...}` | Optional grammar-constrained output format; `"json_schema"` takes `{"name": ..., "schema": ...}` |
+
+Omitting sampling parameters defaults to greedy decoding (`do_sample=False`, `max_new_tokens=None`). Official recommended sampling parameters recorded in `models.json` (`recommended_generation`, sourced from `LiquidAI/LFM3-1.7B` `README.md` and `generation_config.json`): `do_sample=True`, `temperature=0.1`, `top_k=50`, `repetition_penalty=1.1`.
 
 ### `count_tokens`
 
@@ -72,6 +85,9 @@ with LanguageModel.from_pretrained("models") as model:
 | `return_audio` | `bool` | `False` | `False` | Passing `True` raises `UnsupportedFeatureError` |
 | `past_key_values` | `DynamicCache \| None` | `None` | `DynamicCache` | Optional cache whose `cached_tokens` are accounted for without mutation |
 | `max_new_tokens` | `int \| None` | `None` | `>= 0` or `None` | Reserved output tokens when computing `fits` |
+| `tools` | `Sequence[Mapping[str, Any]] \| None` | `None` | OpenAI function tools list | Optional tool definitions whose system prompt overhead is included in the token count |
+| `tool_choice` | `str \| Mapping[str, Any] \| None` | `None` | `"auto"` / `"none"` / `"required"` / function dict | Match tool prompt formatting |
+| `parallel_tool_calls` | `bool` | `True` | `True` / `False` | Match tool prompt formatting |
 
 ### `DynamicCache.rebuild`
 
@@ -87,9 +103,10 @@ with LanguageModel.from_pretrained("models") as model:
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `text` | `str` | Final assistant reply text |
-| `finish_reason` | `str` | `"stop"`, `"length"`, or `"cancelled"` |
+| `finish_reason` | `str` | `"stop"`, `"length"`, `"cancelled"`, or `"tool_calls"` |
 | `thinking` | `str` | Reasoning text when `thinking=True`, otherwise `""` |
 | `audio` | `None` | Always `None` (text-only model) |
+| `tool_calls` | `list[dict[str, Any]]` | Flat list of tool calls `[{"id": str, "name": str, "arguments": str}]` (empty when none) |
 | `statistics` | `Mapping[str, Any]` | Read-only generation metrics (prefill, cached tokens, generated tokens, timing) |
 
 ### `StreamUpdate`
@@ -98,10 +115,11 @@ with LanguageModel.from_pretrained("models") as model:
 | --- | --- | --- |
 | `delta` | `str` | Incremental reply text for this step |
 | `text` | `str` | Cumulative reply text so far |
-| `finish_reason` | `str \| None` | `None` while streaming, or `"stop"` / `"length"` / `"cancelled"` on the final update |
+| `finish_reason` | `str \| None` | `None` while streaming, or `"stop"` / `"length"` / `"cancelled"` / `"tool_calls"` on the final update |
 | `thinking_delta` | `str` | Incremental reasoning text when `thinking=True` |
 | `thinking` | `str` | Cumulative reasoning text so far |
 | `audio_delta` | `None` | Always `None` |
+| `tool_call_deltas` | `list[dict[str, Any]]` | Incremental tool call deltas `[{"index", "id", "name", "arguments"}]` |
 
 ### Errors
 
@@ -134,7 +152,8 @@ To stop a stream early, call `stream.cancel()` and exit the `with` block; partia
 
 ## Advanced
 
-- **Capabilities**: inspect `model.capabilities` (read-only mapping) for `context_capacity` (`8192`), `context_usable_tokens` (`8158`), `default_system_prompt`, `async_init` (`True` / `False`), `thinking`, `thinking_history` (`"upstream"`), and cache features.
+- **Capabilities**: inspect `model.capabilities` (read-only mapping) for `context_capacity` (`8192`), `context_usable_tokens` (`8158`), `default_system_prompt`, `async_init` (`True` / `False`), `thinking`, `thinking_history` (`"upstream"`), `tools` (`True`), `parallel_tool_calls` (`True`), `tool_format` (`"lfm3"`), `response_format` (`("text", "json_object", "json_schema")`), and cache features.
+- **Tool calling and structured output**: pass `tools` / `tool_choice` / `parallel_tool_calls` to `generate()` or `generate_stream()`. When `result.finish_reason == "tool_calls"`, execute the requested functions locally and pass `{"role": "tool", "tool_call_id": ..., "name": ..., "content": ...}` messages in the next turn; with `past_key_values=cache`, the KV state is committed and reused on the follow-up turn (`cached_tokens > 0`). Pass `response_format={"type": "json_object"}` or `{"type": "json_schema", "json_schema": {"name": ..., "schema": ...}}` for grammar-constrained JSON output.
 - **System prompt**: omitting a `system` message uses `"You are a helpful assistant trained by Liquid AI."`. Passing `{"role": "system", "content": ""}` renders an explicit empty system segment. A `system` message is only allowed as `messages[0]` on a fresh conversation.
 - **Multi-turn cache and snapshots**: pass `past_key_values=DynamicCache()` across turns, call `cache.query()` (including per-turn `system_tokens` and `turn_tokens`), `cache.reset()` (clears the conversation immediately without touching the NPU so you can restart or re-seed a trimmed history), `cache.rebuild(...)` (which returns a new cache; close the old one separately), or persist across sessions with `cache.save(dir)` and `DynamicCache.load(dir, model)`.
 - **Hardware settings**: see [Runtime](RUNTIME_API.md) for CPU affinity, QNN performance mode, priority and NPU device selection.

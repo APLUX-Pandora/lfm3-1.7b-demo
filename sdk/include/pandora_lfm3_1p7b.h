@@ -40,7 +40,8 @@ typedef enum lfm3_finish_reason {
     LFM3_FINISH_NONE = 0,
     LFM3_FINISH_STOP = 1,
     LFM3_FINISH_LENGTH = 2,
-    LFM3_FINISH_CANCELLED = 3
+    LFM3_FINISH_CANCELLED = 3,
+    LFM3_FINISH_TOOL_CALLS = 4
 } lfm3_finish_reason_t;
 
 typedef struct lfm3_message {
@@ -192,6 +193,48 @@ LFM3_API lfm3_status_t lfm3_generate(lfm3_model_t* model,
                                      size_t err_cap);
 
 LFM3_API void lfm3_result_free(lfm3_result_t* result);
+
+/* --- G9.2 JSON-request API (Tool Calling & Structured Output) ---
+ * request_json supports:
+ *   messages: [{role: "system"|"user"|"assistant"|"tool", content, tool_calls?, tool_call_id?, name?}]
+ *   tools: OpenAI function tools array
+ *   tool_choice: "auto" | "none" | "required" | {type:"function", function:{name}}
+ *   parallel_tool_calls: bool (default true)
+ *   response_format: {type: "text"|"json_object"|"json_schema", json_schema?: {...}}
+ *   max_new_tokens, do_sample, temperature, top_p, top_k, repetition_penalty,
+ *   presence_penalty, frequency_penalty, thinking, seed
+ */
+LFM3_API lfm3_status_t lfm3_count_tokens_request_json(lfm3_model_t* model,
+                                                      const char* request_json,
+                                                      lfm3_cache_t* past_key_values,
+                                                      char* out_json,
+                                                      size_t out_cap,
+                                                      char* err_buf,
+                                                      size_t err_cap);
+
+LFM3_API lfm3_status_t lfm3_stream_create_json(lfm3_model_t* model,
+                                               const char* request_json,
+                                               lfm3_cache_t* past_key_values,
+                                               lfm3_stream_t** out_stream,
+                                               char* err_buf,
+                                               size_t err_cap);
+
+/* Returns 1 when an event JSON object was written (or buffer too small -> negative error),
+ * 0 when the stream ended cleanly, or < 0 (-(int)lfm3_status_t) on error.
+ * Event JSON fields: delta, text, thinking_delta, thinking, tool_call_deltas, tool_calls, finish_reason. */
+LFM3_API int lfm3_stream_next_json(lfm3_stream_t* stream,
+                                   char** out_event_json,
+                                   char* err_buf,
+                                   size_t err_cap);
+
+LFM3_API lfm3_status_t lfm3_generate_json(lfm3_model_t* model,
+                                          const char* request_json,
+                                          lfm3_cache_t* past_key_values,
+                                          char** out_result_json,
+                                          char* err_buf,
+                                          size_t err_cap);
+
+LFM3_API void lfm3_string_free(char* s);
 
 #ifdef __cplusplus
 }

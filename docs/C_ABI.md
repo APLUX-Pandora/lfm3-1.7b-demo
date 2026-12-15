@@ -17,8 +17,9 @@ cc -std=c99 -I sdk/include your_app.c -L sdk/lib -L"$runtime_dir" -Wl,--no-as-ne
 pandora_runtime_create (optional)
   -> lfm3_model_open / lfm3_model_open_ex / lfm3_model_open_json
      -> lfm3_cache_create / lfm3_cache_load (optional)
-     -> lfm3_generate  OR  lfm3_stream_create -> lfm3_stream_next ... -> lfm3_stream_destroy
-     -> lfm3_result_free (for lfm3_generate)
+     -> lfm3_generate / lfm3_generate_json
+        OR  lfm3_stream_create / lfm3_stream_create_json -> lfm3_stream_next / lfm3_stream_next_json ... -> lfm3_stream_destroy
+     -> lfm3_result_free (for lfm3_generate) / lfm3_string_free (for JSON-request outputs)
      -> lfm3_cache_destroy
   -> lfm3_model_destroy
 -> pandora_runtime_destroy (if created externally)
@@ -55,6 +56,11 @@ Destroy handles in reverse order. If `lfm3_generate` or `lfm3_stream_create` fai
 | `lfm3_stream_destroy` | Destroy a stream handle (`NULL`-safe) | `void` |
 | `lfm3_generate` | Run a synchronous generation request | `lfm3_status_t` |
 | `lfm3_result_free` | Free buffers owned by `lfm3_result_t` | `void` |
+| `lfm3_count_tokens_request_json` | Count prompt tokens and context fit from a JSON request (including `tools` overhead) | `lfm3_status_t` |
+| `lfm3_stream_create_json` | Start a streaming generation request from a JSON payload (`messages`, `tools`, `tool_choice`, `parallel_tool_calls`, `response_format`, sampling) | `lfm3_status_t` |
+| `lfm3_stream_next_json` | Read the next stream event as a heap-allocated JSON string (`delta`, `text`, `thinking_delta`, `thinking`, `tool_call_deltas`, `tool_calls`, `finish_reason`) | `1` event, `0` done, `< 0` negated `lfm3_status_t` |
+| `lfm3_generate_json` | Run a synchronous generation request from a JSON payload and return a heap-allocated result JSON string | `lfm3_status_t` |
+| `lfm3_string_free` | Free a heap-allocated string returned by `lfm3_stream_next_json` or `lfm3_generate_json` (`NULL`-safe) | `void` |
 
 ## Error codes
 
@@ -77,6 +83,7 @@ Destroy handles in reverse order. If `lfm3_generate` or `lfm3_stream_create` fai
 
 - With `max_concurrency == 1` (default `lfm3_model_open`), one active generation or stream is allowed per `lfm3_model_t` at a time; concurrent calls return `LFM3_ERROR_BUSY`. With `lfm3_model_open_ex(..., max_concurrency > 1)`, multiple threads may run concurrent streams and independent `lfm3_cache_t` handles on one model instance (at most one active stream per `lfm3_cache_t`). The streams share one copy of the model weights and take turns on the NPU: one stream's KV cache is resident at a time and the others are swapped in from device memory every few tokens. `lfm3_stream_cancel` may be called from another thread while `lfm3_stream_next` is running.
 - `lfm3_result_t.text` and `lfm3_result_t.thinking` are heap-allocated by the library and must be released with `lfm3_result_free`.
+- Strings returned by `lfm3_stream_next_json` and `lfm3_generate_json` are heap-allocated by the library and must be released with `lfm3_string_free`. `lfm3_finish_reason_t` includes `LFM3_FINISH_TOOL_CALLS` (`4`).
 - Pointers inside `lfm3_stream_event_t` (`delta`, `text`, `thinking_delta`, `thinking`) are owned by the stream and remain valid only until the next `lfm3_stream_next` call or `lfm3_stream_destroy`.
 - `lfm3_cache_rebuild` allocates a new `lfm3_cache_t`; the caller must destroy both the old and new cache handles separately.
 - Handles must not be used across `fork()`.

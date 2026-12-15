@@ -1,4 +1,4 @@
-"""Streaming text chat with LFM3-1.7B (uses model package default sampling)."""
+"""Streaming text chat with LFM3-1.7B (uses SDK default greedy decoding)."""
 
 from pandora_lfm3_1p7b import LanguageModel
 

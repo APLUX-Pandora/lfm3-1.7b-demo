@@ -31,7 +31,105 @@ _FINISH_REASONS = {
     1: "stop",
     2: "length",
     3: "cancelled",
+    4: "tool_calls",
 }
+
+
+def _flatten_tool_calls(raw_calls: Any) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    if not isinstance(raw_calls, list):
+        return out
+    for tc in raw_calls:
+        if not isinstance(tc, Mapping):
+            continue
+        fn = tc.get("function")
+        if isinstance(fn, Mapping):
+            args = fn.get("arguments", "{}")
+            if not isinstance(args, str):
+                args = json.dumps(args, ensure_ascii=False)
+            out.append({
+                "id": str(tc.get("id", "")),
+                "name": str(fn.get("name", "")),
+                "arguments": args,
+            })
+        else:
+            args = tc.get("arguments", "{}")
+            if not isinstance(args, str):
+                args = json.dumps(args, ensure_ascii=False)
+            out.append({
+                "id": str(tc.get("id", "")),
+                "name": str(tc.get("name", "")),
+                "arguments": args,
+            })
+    return out
+
+
+def _normalize_messages_for_json(messages: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    if not isinstance(messages, Sequence) or isinstance(messages, (str, bytes)) or len(messages) == 0:
+        raise InvalidInputError("messages must be a non-empty sequence of message mappings")
+    out: list[dict[str, Any]] = []
+    for i, msg in enumerate(messages):
+        if not isinstance(msg, Mapping):
+            raise InvalidInputError(f"messages[{i}] must be a mapping")
+        role = msg.get("role")
+        if not isinstance(role, str) or role not in ("system", "user", "assistant", "tool"):
+            raise InvalidInputError(f"Unsupported or invalid role at messages[{i}]: {role!r}")
+        content = msg.get("content")
+        if content is None:
+            text = ""
+        elif isinstance(content, str):
+            text = content
+        elif isinstance(content, Sequence) and not isinstance(content, (bytes, bytearray)):
+            parts: list[str] = []
+            for j, part in enumerate(content):
+                if not isinstance(part, Mapping):
+                    raise InvalidInputError(f"messages[{i}].content[{j}] must be a mapping")
+                ptype = part.get("type")
+                if ptype == "text":
+                    t = part.get("text")
+                    if not isinstance(t, str):
+                        raise InvalidInputError(f"messages[{i}].content[{j}].text must be a string")
+                    parts.append(t)
+                elif ptype in ("image", "audio", "video"):
+                    raise UnsupportedFeatureError(
+                        f"LFM3-1.7B is a text-only model and does not support {ptype!r} input"
+                    )
+                else:
+                    raise UnsupportedFeatureError(f"Unsupported content part type: {ptype!r}")
+            text = "".join(parts)
+        else:
+            raise InvalidInputError(f"messages[{i}].content must be a string, None, or content-part list")
+        item: dict[str, Any] = {"role": role, "content": text}
+        if role == "assistant" and msg.get("tool_calls") is not None:
+            raw_tcs = msg["tool_calls"]
+            if not isinstance(raw_tcs, Sequence) or isinstance(raw_tcs, (str, bytes, bytearray)):
+                raise InvalidInputError(f"messages[{i}].tool_calls must be a sequence")
+            if raw_tcs:
+                item["tool_calls"] = list(raw_tcs)
+        if role == "tool":
+            if msg.get("tool_call_id") is not None:
+                item["tool_call_id"] = str(msg["tool_call_id"])
+            if msg.get("name") is not None:
+                item["name"] = str(msg["name"])
+        out.append(item)
+    return out
+
+
+def _needs_json_path(
+    messages: Sequence[Mapping[str, Any]],
+    tools: Any,
+    tool_choice: Any,
+    response_format: Any,
+) -> bool:
+    if not isinstance(messages, Sequence) or isinstance(messages, (str, bytes, bytearray)):
+        return False
+    if tools is not None or tool_choice is not None or response_format is not None:
+        return True
+    for msg in messages:
+        if isinstance(msg, Mapping):
+            if msg.get("role") == "tool" or msg.get("tool_calls"):
+                return True
+    return False
 
 _ERR_CAP = 1024
 _INT32_MAX = 0x7FFFFFFF
@@ -47,6 +145,7 @@ class GenerationResult:
     finish_reason: str
     thinking: str = ""
     audio: None = None
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)
     statistics: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
 
 
@@ -60,6 +159,7 @@ class StreamUpdate:
     thinking_delta: str = ""
     thinking: str = ""
     audio_delta: None = None
+    tool_call_deltas: list[dict[str, Any]] = field(default_factory=list)
 
 
 class DynamicCache:
@@ -356,9 +456,10 @@ def _build_options(
 class GenerationStream:
     """Context-managed iterator yielding StreamUpdate chunks and exposing `.result` on completion."""
 
-    def __init__(self, model: LanguageModel, handle: C.c_void_p) -> None:
+    def __init__(self, model: LanguageModel, handle: C.c_void_p, *, json_mode: bool = False) -> None:
         self._model = model
         self._handle: C.c_void_p | None = handle
+        self._json_mode: bool = json_mode
         self._pid: int = os.getpid()
         self._closed: bool = False
         self._result: GenerationResult | None = None
@@ -372,21 +473,45 @@ class GenerationStream:
         if os.getpid() != self._pid:
             raise StateError("GenerationStream cannot be used after fork")
 
-        ev = Lfm3StreamEvent()
         err = C.create_string_buffer(_ERR_CAP)
-        rc = get_lib().lfm3_stream_next(self._handle, C.byref(ev), err, _ERR_CAP)
-        if rc < 0:
-            self.close()
-            raise_for_status(-rc, err.value.decode("utf-8", errors="replace"))
-        if rc == 0:
-            self.close()
-            raise StopIteration
-
-        delta = ev.delta.decode("utf-8", errors="replace") if ev.delta else ""
-        text = ev.text.decode("utf-8", errors="replace") if ev.text else ""
-        thinking_delta = ev.thinking_delta.decode("utf-8", errors="replace") if ev.thinking_delta else ""
-        thinking = ev.thinking.decode("utf-8", errors="replace") if ev.thinking else ""
-        finish = _FINISH_REASONS.get(ev.finish_reason)
+        if self._json_mode:
+            ev_ptr = C.c_void_p()
+            rc = get_lib().lfm3_stream_next_json(self._handle, C.byref(ev_ptr), err, _ERR_CAP)
+            if rc < 0:
+                self.close()
+                raise_for_status(-rc, err.value.decode("utf-8", errors="replace"))
+            if rc == 0:
+                self.close()
+                raise StopIteration
+            try:
+                raw_bytes = C.cast(ev_ptr, C.c_char_p).value
+                raw_json = raw_bytes.decode("utf-8", errors="replace") if raw_bytes is not None else "{}"
+            finally:
+                get_lib().lfm3_string_free(ev_ptr)
+            payload = json.loads(raw_json)
+            delta = str(payload.get("delta") or "")
+            text = str(payload.get("text") or "")
+            thinking_delta = str(payload.get("thinking_delta") or "")
+            thinking = str(payload.get("thinking") or "")
+            finish = payload.get("finish_reason")
+            tc_deltas = list(payload.get("tool_call_deltas") or [])
+            tool_calls = _flatten_tool_calls(payload.get("tool_calls"))
+        else:
+            ev = Lfm3StreamEvent()
+            rc = get_lib().lfm3_stream_next(self._handle, C.byref(ev), err, _ERR_CAP)
+            if rc < 0:
+                self.close()
+                raise_for_status(-rc, err.value.decode("utf-8", errors="replace"))
+            if rc == 0:
+                self.close()
+                raise StopIteration
+            delta = ev.delta.decode("utf-8", errors="replace") if ev.delta else ""
+            text = ev.text.decode("utf-8", errors="replace") if ev.text else ""
+            thinking_delta = ev.thinking_delta.decode("utf-8", errors="replace") if ev.thinking_delta else ""
+            thinking = ev.thinking.decode("utf-8", errors="replace") if ev.thinking else ""
+            finish = _FINISH_REASONS.get(ev.finish_reason)
+            tc_deltas = []
+            tool_calls = []
 
         if finish is not None:
             stats_buf = C.create_string_buffer(4096)
@@ -400,6 +525,7 @@ class GenerationStream:
                 finish_reason=finish,
                 thinking=thinking,
                 audio=None,
+                tool_calls=tool_calls,
                 statistics=stats,
             )
             self.close()
@@ -411,6 +537,7 @@ class GenerationStream:
             thinking_delta=thinking_delta,
             thinking=thinking,
             audio_delta=None,
+            tool_call_deltas=tc_deltas,
         )
 
     @property
@@ -541,6 +668,9 @@ class LanguageModel:
         return_audio: bool = False,
         past_key_values: DynamicCache | None = None,
         max_new_tokens: int | None = None,
+        tools: Sequence[Mapping[str, Any]] | None = None,
+        tool_choice: str | Mapping[str, Any] | None = None,
+        parallel_tool_calls: bool = True,
     ) -> Mapping[str, Any]:
         """Count prompt tokens and context fit using the exact same template without running inference."""
         handle = self._require_handle()
@@ -548,6 +678,8 @@ class LanguageModel:
             raise UnsupportedFeatureError("LFM3-1.7B does not support audio output (return_audio=True)")
         if not isinstance(thinking, bool):
             raise InvalidInputError("thinking must be a bool")
+        if not isinstance(parallel_tool_calls, bool):
+            raise InvalidInputError("parallel_tool_calls must be a bool")
         if max_new_tokens is not None and (
             isinstance(max_new_tokens, bool)
             or not isinstance(max_new_tokens, int)
@@ -556,17 +688,51 @@ class LanguageModel:
         ):
             raise InvalidInputError("max_new_tokens must be a non-negative 32-bit integer or None")
 
+        cache_handle = C.c_void_p(0)
+        if past_key_values is not None:
+            if not isinstance(past_key_values, DynamicCache):
+                raise InvalidInputError("past_key_values must be a DynamicCache instance")
+            cache_handle = past_key_values._ensure_handle(self)
+
+        out = C.create_string_buffer(4096)
+        err = C.create_string_buffer(_ERR_CAP)
+        if _needs_json_path(messages, tools, tool_choice, None):
+            req_payload: dict[str, Any] = {
+                "messages": _normalize_messages_for_json(messages),
+                "thinking": thinking,
+                "parallel_tool_calls": parallel_tool_calls,
+            }
+            if max_new_tokens is not None:
+                req_payload["max_new_tokens"] = max_new_tokens
+            if tools is not None:
+                if not isinstance(tools, Sequence) or isinstance(tools, (str, bytes, bytearray)):
+                    raise InvalidInputError("tools must be a sequence of tool definitions")
+                req_payload["tools"] = list(tools)
+            if tool_choice is not None:
+                req_payload["tool_choice"] = tool_choice
+            try:
+                req_bytes = json.dumps(req_payload, ensure_ascii=False).encode("utf-8")
+            except (TypeError, ValueError) as exc:
+                raise InvalidInputError(f"Request parameters must be JSON-serializable: {exc}") from exc
+            rc = get_lib().lfm3_count_tokens_request_json(
+                handle,
+                req_bytes,
+                cache_handle,
+                out,
+                len(out),
+                err,
+                _ERR_CAP,
+            )
+            raise_for_status(rc, err.value.decode("utf-8", errors="replace"))
+            return MappingProxyType(json.loads(out.value.decode("utf-8")))
+
         c_msgs, _keepalive = _marshal_messages(messages)
         opts = get_lib().lfm3_generate_options_default()
         opts.thinking = 1 if thinking else 0
         opts.max_new_tokens = -1 if max_new_tokens is None else max_new_tokens
         if past_key_values is not None:
-            if not isinstance(past_key_values, DynamicCache):
-                raise InvalidInputError("past_key_values must be a DynamicCache instance")
-            opts.past_key_values = past_key_values._ensure_handle(self)
+            opts.past_key_values = cache_handle
 
-        out = C.create_string_buffer(4096)
-        err = C.create_string_buffer(_ERR_CAP)
         rc = get_lib().lfm3_count_tokens_json(
             handle, c_msgs, len(messages), C.byref(opts), out, len(out), err, _ERR_CAP
         )
@@ -589,9 +755,16 @@ class LanguageModel:
         return_audio: bool = False,
         seed: int | None = None,
         past_key_values: DynamicCache | None = None,
+        tools: Sequence[Mapping[str, Any]] | None = None,
+        tool_choice: str | Mapping[str, Any] | None = None,
+        parallel_tool_calls: bool = True,
+        response_format: Mapping[str, Any] | None = None,
     ) -> GenerationStream:
         handle = self._require_handle()
-        c_msgs, _keepalive = _marshal_messages(messages)
+        if not isinstance(parallel_tool_calls, bool):
+            raise InvalidInputError("parallel_tool_calls must be a bool")
+
+        # Validate common sampling / cache options identically on both paths.
         opts = _build_options(
             self,
             max_new_tokens=max_new_tokens,
@@ -609,11 +782,62 @@ class LanguageModel:
         )
         stream_handle = C.c_void_p()
         err = C.create_string_buffer(_ERR_CAP)
-        rc = get_lib().lfm3_stream_create(
-            handle, c_msgs, len(messages), C.byref(opts), C.byref(stream_handle), err, _ERR_CAP
-        )
-        raise_for_status(rc, err.value.decode("utf-8", errors="replace"))
-        stream = GenerationStream(self, stream_handle)
+        if _needs_json_path(messages, tools, tool_choice, response_format):
+            req_payload: dict[str, Any] = {
+                "messages": _normalize_messages_for_json(messages),
+                "thinking": thinking,
+                "parallel_tool_calls": parallel_tool_calls,
+            }
+            if max_new_tokens is not None:
+                req_payload["max_new_tokens"] = max_new_tokens
+            if do_sample is not None:
+                req_payload["do_sample"] = do_sample
+            if temperature is not None:
+                req_payload["temperature"] = float(temperature)
+            if top_p is not None:
+                req_payload["top_p"] = float(top_p)
+            if top_k is not None:
+                req_payload["top_k"] = top_k
+            if repetition_penalty is not None:
+                req_payload["repetition_penalty"] = float(repetition_penalty)
+            if presence_penalty is not None:
+                req_payload["presence_penalty"] = float(presence_penalty)
+            if frequency_penalty is not None:
+                req_payload["frequency_penalty"] = float(frequency_penalty)
+            if seed is not None:
+                req_payload["seed"] = seed
+            if tools is not None:
+                if not isinstance(tools, Sequence) or isinstance(tools, (str, bytes, bytearray)):
+                    raise InvalidInputError("tools must be a sequence of tool definitions")
+                req_payload["tools"] = list(tools)
+            if tool_choice is not None:
+                req_payload["tool_choice"] = tool_choice
+            if response_format is not None:
+                if not isinstance(response_format, Mapping):
+                    raise InvalidInputError("response_format must be a mapping")
+                req_payload["response_format"] = dict(response_format)
+            try:
+                req_bytes = json.dumps(req_payload, ensure_ascii=False).encode("utf-8")
+            except (TypeError, ValueError) as exc:
+                raise InvalidInputError(f"Request parameters must be JSON-serializable: {exc}") from exc
+            cache_handle = opts.past_key_values if past_key_values is not None else C.c_void_p(0)
+            rc = get_lib().lfm3_stream_create_json(
+                handle,
+                req_bytes,
+                cache_handle,
+                C.byref(stream_handle),
+                err,
+                _ERR_CAP,
+            )
+            raise_for_status(rc, err.value.decode("utf-8", errors="replace"))
+            stream = GenerationStream(self, stream_handle, json_mode=True)
+        else:
+            c_msgs, _keepalive = _marshal_messages(messages)
+            rc = get_lib().lfm3_stream_create(
+                handle, c_msgs, len(messages), C.byref(opts), C.byref(stream_handle), err, _ERR_CAP
+            )
+            raise_for_status(rc, err.value.decode("utf-8", errors="replace"))
+            stream = GenerationStream(self, stream_handle, json_mode=False)
         with self._lock:
             self._streams.add(stream)
         return stream
@@ -634,6 +858,10 @@ class LanguageModel:
         return_audio: bool = False,
         seed: int | None = None,
         past_key_values: DynamicCache | None = None,
+        tools: Sequence[Mapping[str, Any]] | None = None,
+        tool_choice: str | Mapping[str, Any] | None = None,
+        parallel_tool_calls: bool = True,
+        response_format: Mapping[str, Any] | None = None,
     ) -> GenerationResult:
         with self.generate_stream(
             messages,
@@ -649,6 +877,10 @@ class LanguageModel:
             return_audio=return_audio,
             seed=seed,
             past_key_values=past_key_values,
+            tools=tools,
+            tool_choice=tool_choice,
+            parallel_tool_calls=parallel_tool_calls,
+            response_format=response_format,
         ) as stream:
             for _ in stream:
                 pass

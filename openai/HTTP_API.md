@@ -2,7 +2,7 @@
 
 The wire contract of `pandora_openai.serve()`. The Web UI and external OpenAI clients use exactly these endpoints; there is no private backend.
 
-This Demo serves only a `LanguageModel` (chat, responses, conversations, files, Web UI) on port 7860, so `/v1/embeddings` and `/v1/rerank` return 404. Requests queue in FIFO order; up to `model.max_concurrency` of them run at once (default 1, see Queue and concurrency below).
+One process serves one model: a `LanguageModel` (chat, responses, conversations, files, Web UI), an `EmbeddingModel` (`POST /v1/embeddings`) or a `RerankerModel` (`POST /v1/rerank`); the kind is told from the model object, and the other kinds' endpoints return 404. Demos use port 7860 for LM, 7861 for embedding and 7862 for reranker models, so all three can run on one device. Requests queue in FIFO order; up to `model.max_concurrency` of them run at once (default 1, see Queue and concurrency below).
 All bodies are JSON (UTF-8) unless noted. Errors use the OpenAI shape:
 
 ```json
@@ -122,7 +122,7 @@ System prompt: `instructions` (or a leading `system`/`developer` item) on the fi
 
 Over the context: 400 `context_length_exceeded`, or with `truncation: auto` the oldest whole turns are left out. An answer that reaches the end of the context ends as `incomplete` / `max_output_tokens`. The Web page never drops or rewrites anything: a full conversation stays readable and asks for a new chat.
 
-The Web page sends the Demo's recommended values (`web.generation`, `web.voice_generation`) with the changes made in its parameters panel: temperature, top_p, top_k, repetition_penalty, presence_penalty, frequency_penalty and seed, as far as the model declares them; an emptied field is not sent. The changes are remembered per model in that browser, for text and voice; in Voice Mode they act on the text part only. Voice Mode has its own limit, `WebConfig(voice_max_tokens=N)` (default none): it limits the text of the reply, and the speech of that text is finished. A `max_output_tokens` limit that is longer than the room is cut to the room (`count_tokens`).
+The Web page sends the Demo's recommended values (`web.generation`, `web.generation_presets`, `web.voice_generation`) with the changes made in its parameters panel: temperature, top_p, top_k, repetition_penalty, presence_penalty, frequency_penalty and seed, as far as the model declares them; an emptied field is not sent. When a Demo supplies optional presets in `WebConfig` (`text_generation`, `audio_generation`, `thinking_generation`, `text_thinking_generation`, `audio_thinking_generation`), the Web page dynamically switches the active preset by session-level input modality (pure text vs. audio vs. image/video in the active context or composer; reset on New Chat / Reset Context) and the Thinking toggle, while keeping any user-edited fields in the parameters panel intact until Reset. The changes are remembered per model in that browser, for text and voice; in Voice Mode they act on the text part only. Voice Mode has its own limit, `WebConfig(voice_max_tokens=N)` (default none): it limits the text of the reply, and the speech of that text is finished. A `max_output_tokens` limit that is longer than the room is cut to the room (`count_tokens`).
 
 Saving: nothing is written to disk unless the request asks for it, with `store: true`, a `conversation`, or a
 `previous_response_id` (chat/completions never saves). A saved conversation keeps its text, media and, when the model
@@ -162,6 +162,58 @@ Files referenced by a stored conversation are retained in that conversation; unr
 
 `GET /v1/models` → `{"object":"list","data":[{"id":"<id>","object":"model","created":...,"owned_by":"pandora"}]}`; `GET /v1/models/{id}`.
 
+## POST /v1/embeddings
+
+Exposed only when serving an `EmbeddingModel` (LM endpoints return 404, and `web` is disallowed; `POST /v1/embeddings` returns 404 when serving a `LanguageModel`). Stateless: nothing is written to disk.
+
+| Field | Required | Mapping |
+| --- | --- | --- |
+| `model` | yes | Must equal the served model id (`GET /v1/models`), else 404 `model_not_found` |
+| `input` | yes | Non-empty string or non-empty list of strings (token ID arrays are rejected with 400 `unsupported_content`) |
+| `encoding_format` | no | `"float"` (default) or `"base64"` (little-endian IEEE-754 float32 bytes) |
+| `dimensions` | no | Positive integer; supported only when `capabilities.variable_dimensions` is true (truncates and L2-normalizes), else 400 `unsupported_parameter` |
+| `user` | no | Accepted, not used for encoding |
+| `prompt_name` (extension) | no | Forwarded to SDK `prompt_name` (e.g. `"query"`). Mutually exclusive with `prompt`; unknown names give 400 |
+| `prompt` (extension) | no | Custom prefix string forwarded to SDK `prompt`. Mutually exclusive with `prompt_name` |
+| `timings` (extension) | no | `true` adds a `timings` object (`source`, `queue_ms`, `encode_ms`, `prompt_tokens`, `tokens_per_second`, `total_ms`, `http_overhead_ms`) |
+| any other field | — | 400 `unsupported_parameter` |
+
+Response:
+
+```json
+{"object":"list",
+ "data":[{"object":"embedding","index":0,"embedding":[0.0123,-0.0456]}],
+ "model":"<id>",
+ "usage":{"prompt_tokens":18,"total_tokens":18}}
+```
+
+Input exceeding `capabilities.max_input_tokens` returns 400 `context_length_exceeded`.
+
+## POST /v1/rerank
+
+Exposed only when serving a `RerankerModel` (default Demo port 7862). Only `POST /v1/rerank`, `GET /v1/models`, `GET /v1/models/{id}`, `GET /v1/edge_extension/model` and `GET /health` exist; LM and embedding endpoints return 404, and `web` is disallowed. OpenAI has no rerank endpoint: this is the Cohere / Jina format that vLLM, llama.cpp, LiteLLM, Dify and RAGFlow use. Stateless: nothing is written to disk.
+
+| Field | Required | Mapping |
+| --- | --- | --- |
+| `model` | yes | Must equal the served model id, else 404 `model_not_found` |
+| `query` | yes | Non-empty string (not only whitespace) |
+| `documents` | yes | Non-empty list of strings or `{"text": "..."}` objects (mixed is fine) |
+| `top_n` | no | Positive integer: return only the best N (all of them when N is larger). Omitted: every document |
+| `return_documents` | no | Boolean, default `false`; `true` adds `"document": {"text": ...}` to each result |
+| `instruction` (extension) | no | Replaces the model's default instruction (`capabilities.default_instruction`); empty or whitespace-only gives 400 |
+| `timings` (extension) | no | `true` adds `timings` (`source`, `queue_ms`, `score_ms`, `prompt_tokens`, `tokens_per_second`, `total_ms`, `http_overhead_ms`) |
+| any other field | — | 400 `unsupported_parameter` |
+
+Response:
+
+```json
+{"id":"rerank-…","model":"<id>",
+ "results":[{"index":1,"relevance_score":0.9821,"document":{"text":"…"}},{"index":0,"relevance_score":0.0132}],
+ "usage":{"prompt_tokens":312,"total_tokens":312}}
+```
+
+`results` are sorted by `relevance_score` (within `capabilities.score_range`, 0 to 1 for Qwen3-Reranker), highest first, equal scores by `index`; `index` is the document's position in the request. `prompt_tokens` counts every query + document pair with its template. A pair over `capabilities.max_input_tokens` (template and instruction included) rejects the whole request with 400 `context_length_exceeded` (`param: documents`; the message names the document); nothing is truncated. Other capabilities: `inputs`, `default_instruction`, `encoding_statistics`, `max_concurrency` (1).
+
 ## Extensions (`/v1/edge_extension/...`)
 
 | Endpoint | Notes |
@@ -183,3 +235,15 @@ Values come from the SDK `statistics` (timed natively by the SDK; prefill tokens
 `GET /health` → `{"status":"ok"|"loading"|"closing","model":"<id>","active":bool,"queue_depth":n,"uptime_seconds":s}`.
 
 Queue and concurrency: aligned with `model.max_concurrency` (default `1`; `K > 1` when the model supports it and the server is started with `--max-concurrency K`). Up to `K` independent requests run concurrently (interleaved streaming); requests targeting the same `conversation` serialize in FIFO order; excess requests wait FIFO (default depth 16, beyond → 429 `queue_full`; wait timeout 300 s → 503 `queue_timeout`). Active conversations share a `K`-slot LRU hot KV pool, transparently spilling to and reloading from disk snapshots beyond `K`. A client that disconnects while waiting leaves the queue.
+
+
+## Video Inputs & `video_options` (v0.8.0)
+
+Models declaring `"video"` in `capabilities.inputs` and a `capabilities.video_preprocessing` schema accept video files via:
+
+- `POST /v1/chat/completions`: `{"type": "file", "file": {"file_id": "file-..."}}` (uploaded through `POST /v1/files`) or `{"type": "video_url", "video_url": {"url": "data:video/mp4;base64,..."}}`.
+- `POST /v1/responses`: `{"type": "input_video", "file_id": "file-..."}`, `{"type": "input_video", "video_url": "data:video/mp4;base64,..."}`, or `{"type": "input_file", "file_id": "file-..."}`.
+
+Optional request field `video_options` (JSON object) is validated against `capabilities.video_preprocessing.supported_options` (or `parameters`) and forwarded to the model SDK (including `count_tokens`). Unsupported keys or video/options requests sent to non-video models (e.g. text-only LMs such as LFM3) return HTTP `400` (`unsupported_parameter` / `unsupported_content`).
+
+When `timings: true` is requested and the SDK reports video preprocessing time, `timings.video_preprocess_ms` is returned alongside `vision_ms`. The Web UI hides video upload and `video_options` controls automatically when the model does not declare video capability, and dynamically renders only the supported `video_options` fields declared by the active model.

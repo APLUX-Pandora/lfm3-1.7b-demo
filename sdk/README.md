@@ -28,7 +28,14 @@ The device must pass `sudo lms check`. The SDK does not install LMS or drivers a
 from pandora_lfm3_1p7b import LanguageModel
 
 with LanguageModel.from_pretrained("models") as model:
-    result = model.generate([{"role": "user", "content": "My name is Alice. What is the capital of France?"}], max_new_tokens=128)
+    result = model.generate(
+        [{"role": "user", "content": "My name is Alice. What is the capital of France?"}],
+        max_new_tokens=128,
+        do_sample=True,
+        temperature=0.1,
+        top_k=50,
+        repetition_penalty=1.1,
+    )
     print(result.text, result.finish_reason)
 ```
 

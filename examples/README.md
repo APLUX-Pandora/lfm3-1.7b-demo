@@ -12,6 +12,7 @@
 | [python/concurrent_chat.py](python/concurrent_chat.py) | Concurrent streaming generation and isolated multi-turn `DynamicCache` sessions (`max_concurrency=2`) |
 | [python/context_control.py](python/context_control.py) | Inspect per-turn token usage, reset KV cache, and re-seed trimmed history |
 | [python/async_init.py](python/async_init.py) | Load the model with opt-in asynchronous QNN context initialization (`async_init=True`) |
+| [python/tool_calling.py](python/tool_calling.py) | Multi-turn tool calling with `DynamicCache` KV reuse and structured JSON output (`json_schema`) |
 | [c/text_chat.c](c/text_chat.c) | Native C ABI text chat |
 
 ## Before you run
@@ -164,6 +165,34 @@ load_ms: 2242.3
 User: My name is Alice. What is the capital of France?
 Assistant: The capital of France is Paris. Let me know if there's anything else I can help you with.
 finish_reason: stop
+```
+
+### tool_calling.py
+
+Multi-turn tool calling with `DynamicCache` KV reuse and grammar-constrained structured JSON output (`json_schema`).
+
+```bash
+python examples/python/tool_calling.py
+```
+
+Output:
+
+```text
+=== 1. Multi-turn Tool Calling (with DynamicCache) ===
+Turn 1 finish_reason: tool_calls
+Turn 1 tool_calls: [{'id': 'call_90a1b2c30001', 'name': 'get_weather', 'arguments': '{"city":"Tokyo","unit":"celsius"}'}]
+Turn 2 cached_tokens: 127
+Turn 2 finish_reason: stop
+Turn 2 answer: The current weather in Tokyo is 22°C and sunny.
+
+=== 2. Structured Output (json_schema) ===
+Structured JSON: {
+ "city": "Tokyo",
+ "country": "Japan",
+ "population_millions": 14.0
+}
+
+Parsed keys: ['city', 'country', 'population_millions']
 ```
 
 ## C example

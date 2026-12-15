@@ -1,6 +1,6 @@
 # OpenAI API
 
-Chat with LFM3-1.7B over an OpenAI-compatible HTTP API with streaming, thinking mode, and persistent multi-turn conversations from any OpenAI client.
+Chat with LFM3-1.7B over an OpenAI-compatible HTTP API with streaming, thinking mode, tool calling, structured JSON output, and persistent multi-turn conversations from any OpenAI client.
 The same server also shows the Web page.
 
 ## Quick start
@@ -55,6 +55,7 @@ Run them the same way as `text_chat.py`.
 | [python/concurrent_chat.py](examples/python/concurrent_chat.py) | Concurrent streaming requests and isolated multi-turn conversations (start with `--max-concurrency 2`) |
 | [python/context_control.py](examples/python/context_control.py) | Inspect per-turn context usage, reset KV cache while keeping displayed history, and continue with a new system prompt |
 | [python/async_init.py](examples/python/async_init.py) | Streaming text chat against a server started with `--async-init` (faster multi-shard model loading) |
+| [python/tool_calling.py](examples/python/tool_calling.py) | Multi-turn tool calling and structured JSON output (`json_schema`) |
 | [curl/text_chat.sh](examples/curl/text_chat.sh) | Text with curl |
 
 SDK examples with no HTTP counterpart:
@@ -82,7 +83,7 @@ Runnable: [conversation.py](examples/python/conversation.py) saves one and print
 ## Web page
 
 Open the printed `https://<device-ip>:7860/?token=…` address on your computer and accept the certificate warning once.
-The page takes text prompts, supports optional thinking mode, and uses greedy decoding by default (`do_sample=False`, no penalties; sampling parameters, `seed`, `presence_penalty` and `frequency_penalty` can be adjusted in the page panel) and the default system prompt (`"You are a helpful assistant trained by Liquid AI."`).
+The page takes text prompts, supports optional thinking mode, and uses the official recommended sampling parameters from `models.json` (`temperature=0.1`, `top_k=50`, `repetition_penalty=1.1`, sourced from `LiquidAI/LFM3-1.7B` `README.md` and `generation_config.json`; sampling parameters, `seed`, `presence_penalty` and `frequency_penalty` can be adjusted in the page panel) and the default system prompt (`"You are a helpful assistant trained by Liquid AI."`). Direct HTTP API requests that omit sampling fields still default to greedy decoding (`do_sample=False`, no penalties).
 `--max-tokens N` sets the longest reply on the page (default `0`); `--max-tokens 0` lets a reply run to its end or to the
 remaining context.
 
@@ -106,7 +107,7 @@ python openai/examples/python/text_chat.py
 
 ## Limits
 
-- Context length is 8,192 tokens (8,158 usable); text-only (no image, audio, or tool calling). Unsupported parameters are rejected with `unsupported_parameter`.
+- Context length is 8,192 tokens (8,158 usable); text-only (no image or audio input). Supports function tool calling (`tools`, `tool_choice`, `parallel_tool_calls`) and structured output (`response_format`: `text`, `json_object`, `json_schema`). Unsupported parameters are rejected with `unsupported_parameter`.
 - By default one request runs at a time; pass `--max-concurrency N` (for example `sh openai/start.sh --max-concurrency 4`) to serve up to `N` concurrent requests with an `N`-slot hot KV LRU pool (additional requests queue up to 16 deep for 300 s, and requests targeting the same conversation run in order).
   The `N` requests share one copy of the model weights. One request's KV cache sits on the NPU at a time; the others are kept in device memory and swapped in every few tokens, so each stream is slower than a single request while total throughput stays close to it.
 

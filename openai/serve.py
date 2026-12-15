@@ -62,8 +62,11 @@ def main() -> None:
 
     web = None if args.no_web else WebConfig(
         title="LFM3-1.7B",
-        description="Compact hybrid convolutional and attention language model with optional thinking on Qualcomm NPU.",
+        description="Compact hybrid convolutional and attention language model with optional thinking and tool calling on Qualcomm NPU.",
         max_tokens=None if args.max_tokens == 0 else args.max_tokens,
+        temperature=0.1,
+        top_k=50,
+        repetition_penalty=1.1,
         examples=[
             {"title": "Text chat", "text": "Introduce yourself in two sentences."},
             {
