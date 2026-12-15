@@ -52,8 +52,9 @@ def main() -> None:
     )
     parser.add_argument(
         "--async-init",
-        action="store_true",
-        help="enable asynchronous multi-shard QNN context initialization (default: off)",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="enable asynchronous multi-shard QNN context initialization (default: on; pass --no-async-init to disable)",
     )
     parser.add_argument("--api-key-file", default=None, help="file containing API bearer key")
     parser.add_argument("--tls-cert", default=None, help="TLS certificate path")

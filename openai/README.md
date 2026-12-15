@@ -10,7 +10,7 @@ On the device, from the Demo root, after [Install](../README.md#1-install) and [
 ```bash
 sh openai/start.sh            # API + Web page (default)
 sh openai/start.sh --no-web       # API only
-sh openai/start.sh --async-init   # faster multi-shard model loading (default: off)
+sh openai/start.sh --no-async-init   # disable asynchronous multi-shard loading (default: on)
 ```
 
 Leave it running. In a second terminal on the device, enter the Demo root, activate the environment and call it with curl:
@@ -111,6 +111,6 @@ python openai/examples/python/text_chat.py
 - By default one request runs at a time; pass `--max-concurrency N` (for example `sh openai/start.sh --max-concurrency 4`) to serve up to `N` concurrent requests with an `N`-slot hot KV LRU pool (additional requests queue up to 16 deep for 300 s, and requests targeting the same conversation run in order).
   The `N` requests share one copy of the model weights. One request's KV cache sits on the NPU at a time; the others are kept in device memory and swapped in every few tokens, so each stream is slower than a single request while total throughput stays close to it.
 
-- Model loading is synchronous by default (`async_init=False`). Pass `--async-init` (for example `sh openai/start.sh --async-init`) to opt in to asynchronous multi-shard QNN context initialization for faster startup.
+- Asynchronous multi-shard QNN context initialization (`async_init=True`) is enabled by default for faster startup. Pass `--no-async-init` to `sh openai/start.sh` to force synchronous loading.
 
 See [HTTP_API.md](HTTP_API.md) for every endpoint, field and error.

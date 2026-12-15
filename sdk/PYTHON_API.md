@@ -23,7 +23,7 @@ with LanguageModel.from_pretrained("models") as model:
 
 | Name | Signature | Returns | Purpose |
 | --- | --- | --- | --- |
-| `LanguageModel.from_pretrained` | `(model_dir, *, runtime=None, max_concurrency=1, async_init=False)` | `LanguageModel` | Load a model folder (with optional multi-slot concurrency and async context init) |
+| `LanguageModel.from_pretrained` | `(model_dir, *, runtime=None, max_concurrency=1, async_init=True)` | `LanguageModel` | Load a model folder (with optional multi-slot concurrency and async context init) |
 | `LanguageModel.capabilities` | property | `Mapping[str, Any]` | Read-only capability map |
 | `LanguageModel.max_concurrency` | property | `int` | Configured concurrent slot limit (`>= 1`) |
 | `LanguageModel.generate` | `(messages, *, max_new_tokens=None, do_sample=None, temperature=None, top_p=None, top_k=None, repetition_penalty=None, presence_penalty=None, frequency_penalty=None, thinking=False, return_audio=False, seed=None, past_key_values=None, tools=None, tool_choice=None, parallel_tool_calls=True, response_format=None)` | `GenerationResult` | Run a complete generation request |
@@ -50,7 +50,7 @@ with LanguageModel.from_pretrained("models") as model:
 | `model_dir` | `str \| os.PathLike[str]` | required | directory path | Model folder containing `models.json`, shared resources, and the device target |
 | `runtime` | `Runtime \| None` | `None` | `Runtime` or `None` | Optional external runtime configuration; `None` uses the SDK default runtime |
 | `max_concurrency` | `int` | `1` | `>= 1` | Maximum concurrent inference slots sharing one copy of model weights (`hot_slots=1` on 32-bit DSP PD SoCs) |
-| `async_init` | `bool` | `False` | `True` / `False` | Opt-in asynchronous QNN context initialization to speed up multi-shard model loading; non-`bool` raises `InvalidInputError`. Exposed in `model.capabilities["async_init"]` |
+| `async_init` | `bool` | `True` | `True` / `False` | Opt-in asynchronous QNN context initialization to speed up multi-shard model loading; non-`bool` raises `InvalidInputError`. Exposed in `model.capabilities["async_init"]` |
 
 ### `generate` and `generate_stream`
 

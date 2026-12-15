@@ -602,7 +602,7 @@ class LanguageModel:
         *,
         runtime: Runtime | None = None,
         max_concurrency: int = 1,
-        async_init: bool = False,
+        async_init: bool = True,
     ) -> LanguageModel:
         if runtime is not None and not isinstance(runtime, Runtime):
             raise InvalidInputError("runtime must be a Runtime instance or None")
