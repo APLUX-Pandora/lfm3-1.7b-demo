@@ -13,6 +13,7 @@ from typing import Any, Iterator, Mapping, Sequence
 import weakref
 
 from ._errors import (
+    BusyError,
     InvalidInputError,
     StateError,
     UnsupportedFeatureError,
@@ -120,10 +121,16 @@ def _needs_json_path(
     tools: Any,
     tool_choice: Any,
     response_format: Any,
+    prefill_error_threshold: Any = None,
 ) -> bool:
     if not isinstance(messages, Sequence) or isinstance(messages, (str, bytes, bytearray)):
         return False
-    if tools is not None or tool_choice is not None or response_format is not None:
+    if (
+        tools is not None
+        or tool_choice is not None
+        or response_format is not None
+        or prefill_error_threshold is not None
+    ):
         return True
     for msg in messages:
         if isinstance(msg, Mapping):
@@ -227,7 +234,7 @@ class DynamicCache:
     def rebuild(self, *, system: str | None = None, retain_from_turn: int = 0) -> DynamicCache:
         """Rebuild this cache into a NEW DynamicCache (new system prompt and/or retained tail turns).
 
-        `system=None` uses the model's default system prompt ("You are a helpful assistant trained by Liquid AI.").
+        `system=None` uses the model's default system prompt (`""`).
         `system=""` sets an empty system segment.
         `retain_from_turn` is 0-based; passing the current turn count drops all turns.
         """
@@ -573,7 +580,7 @@ class GenerationStream:
 
 
 class LanguageModel:
-    """LFM3-1.7B text language model running on Qualcomm NPU via Genie G7.1."""
+    """LFM3-1.7B text language model running on Qualcomm NPU (PNPU backend)."""
 
     def __init__(self, handle: C.c_void_p, runtime: Runtime | None) -> None:
         self._handle: C.c_void_p | None = handle
@@ -594,18 +601,24 @@ class LanguageModel:
             for k, v in raw_caps.items()
         }
         self._capabilities: Mapping[str, Any] = MappingProxyType(frozen)
+        self._backend: str = str(self._capabilities.get("backend", "pnpu"))
 
     @classmethod
     def from_pretrained(
         cls,
-        model_dir: str | os.PathLike[str],
+        model_file: str | os.PathLike[str],
         *,
+        context_length: int | str = "auto",
+        kv_cache_type: str = "auto",
         runtime: Runtime | None = None,
         max_concurrency: int = 1,
         async_init: bool = True,
+        load_threads: int = 3,
     ) -> LanguageModel:
         if runtime is not None and not isinstance(runtime, Runtime):
             raise InvalidInputError("runtime must be a Runtime instance or None")
+        if runtime is not None and getattr(runtime, "_backend_kind", None) == "qnn":
+            raise UnsupportedFeatureError("QnnOptions is not supported by this PNPU SDK; use PnpuOptions or omit it")
         if (
             isinstance(max_concurrency, bool)
             or not isinstance(max_concurrency, int)
@@ -615,14 +628,50 @@ class LanguageModel:
             raise InvalidInputError("max_concurrency must be a positive integer")
         if not isinstance(async_init, bool):
             raise InvalidInputError("async_init must be a bool")
+        if (
+            isinstance(load_threads, bool)
+            or not isinstance(load_threads, int)
+            or load_threads < 1
+            or load_threads > 16
+        ):
+            raise InvalidInputError("load_threads must be an integer in 1..16")
+        if isinstance(context_length, str):
+            if context_length != "auto":
+                raise InvalidInputError("context_length must be 'auto' or an integer >= 512")
+        elif (
+            isinstance(context_length, bool)
+            or not isinstance(context_length, int)
+            or context_length < 512
+            or context_length > 131072
+        ):
+            raise InvalidInputError("context_length must be 'auto' or an integer in 512..131072")
+        if not isinstance(kv_cache_type, str) or kv_cache_type not in ("auto", "q8_0", "f16"):
+            raise InvalidInputError("kv_cache_type must be 'auto', 'q8_0', or 'f16'")
+        if model_file is None:
+            raise InvalidInputError("model_file must be a non-empty path to an encrypted .pnpu model file")
+        try:
+            mf = os.fspath(model_file)
+        except TypeError as exc:
+            raise InvalidInputError("model_file must be a path string or PathLike") from exc
+        if not isinstance(mf, str) or not mf:
+            raise InvalidInputError("model_file must be a non-empty path to an encrypted .pnpu model file")
+
+        opts_payload: dict[str, Any] = {
+            "model_file": mf,
+            "max_concurrency": max_concurrency,
+            "async_init": async_init,
+            "load_threads": load_threads,
+            "context_length": context_length,
+            "kv_cache_type": kv_cache_type,
+        }
+        dir_bytes = b""
+
         rt_handle = runtime._native_handle() if runtime is not None else C.c_void_p(0)
         handle = C.c_void_p()
         err = C.create_string_buffer(_ERR_CAP)
-        opts_json = json.dumps(
-            {"max_concurrency": max_concurrency, "async_init": async_init}
-        ).encode("utf-8")
+        opts_json = json.dumps(opts_payload).encode("utf-8")
         rc = get_lib().lfm3_model_open_json(
-            os.fspath(model_dir).encode("utf-8"),
+            dir_bytes,
             rt_handle,
             opts_json,
             C.byref(handle),
@@ -759,10 +808,20 @@ class LanguageModel:
         tool_choice: str | Mapping[str, Any] | None = None,
         parallel_tool_calls: bool = True,
         response_format: Mapping[str, Any] | None = None,
+        prefill_error_threshold: int | None = None,
     ) -> GenerationStream:
         handle = self._require_handle()
         if not isinstance(parallel_tool_calls, bool):
             raise InvalidInputError("parallel_tool_calls must be a bool")
+        if prefill_error_threshold is not None:
+            if (
+                isinstance(prefill_error_threshold, bool)
+                or not isinstance(prefill_error_threshold, int)
+                or prefill_error_threshold < 0
+                or prefill_error_threshold > 99
+            ):
+                raise InvalidInputError("prefill_error_threshold must be an integer in 0..99")
+
 
         # Validate common sampling / cache options identically on both paths.
         opts = _build_options(
@@ -782,7 +841,7 @@ class LanguageModel:
         )
         stream_handle = C.c_void_p()
         err = C.create_string_buffer(_ERR_CAP)
-        if _needs_json_path(messages, tools, tool_choice, response_format):
+        if _needs_json_path(messages, tools, tool_choice, response_format, prefill_error_threshold):
             req_payload: dict[str, Any] = {
                 "messages": _normalize_messages_for_json(messages),
                 "thinking": thinking,
@@ -816,6 +875,8 @@ class LanguageModel:
                 if not isinstance(response_format, Mapping):
                     raise InvalidInputError("response_format must be a mapping")
                 req_payload["response_format"] = dict(response_format)
+            if prefill_error_threshold is not None:
+                req_payload["prefill_error_threshold"] = prefill_error_threshold
             try:
                 req_bytes = json.dumps(req_payload, ensure_ascii=False).encode("utf-8")
             except (TypeError, ValueError) as exc:
@@ -862,6 +923,7 @@ class LanguageModel:
         tool_choice: str | Mapping[str, Any] | None = None,
         parallel_tool_calls: bool = True,
         response_format: Mapping[str, Any] | None = None,
+        prefill_error_threshold: int | None = None,
     ) -> GenerationResult:
         with self.generate_stream(
             messages,
@@ -881,6 +943,7 @@ class LanguageModel:
             tool_choice=tool_choice,
             parallel_tool_calls=parallel_tool_calls,
             response_format=response_format,
+            prefill_error_threshold=prefill_error_threshold,
         ) as stream:
             for _ in stream:
                 pass
@@ -889,12 +952,12 @@ class LanguageModel:
     def close(self) -> None:
         if self._closed:
             return
-        self._closed = True
         with self._lock:
-            streams = list(self._streams)
+            active_streams = [s for s in self._streams if not s._closed]
             caches = list(self._caches)
-        for stream in streams:
-            stream.close()
+        if active_streams:
+            raise BusyError("Cannot close LanguageModel while a GenerationStream is still active")
+        self._closed = True
         for cache in caches:
             cache.close()
         handle = self._handle

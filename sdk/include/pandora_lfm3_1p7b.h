@@ -91,10 +91,14 @@ LFM3_API lfm3_status_t lfm3_model_open_ex(const char* model_dir,
                                           lfm3_model_t** out_model,
                                           char* err_buf,
                                           size_t err_cap);
-/* Open a model folder with an optional external runtime and JSON options object.
+/* Open a model with an optional external runtime and JSON options object.
  * Supported JSON fields when options_json is non-NULL and non-empty:
+ *   "model_file": path to encrypted .pnpu model file (optional if model_dir is the .pnpu path)
  *   "max_concurrency": integer >= 1 (default 1)
- *   "async_init": boolean (default false); non-boolean returns LFM3_ERROR_INVALID_ARGUMENT */
+ *   "async_init": boolean (default true); non-boolean returns LFM3_ERROR_INVALID_ARGUMENT
+ *   "load_threads": integer 1..16 (default 3)
+ *   "context_length": "auto" (8192) or integer >= 512
+ *   "kv_cache_type": "auto" ("q8_0"), "q8_0", or "f16" */
 LFM3_API lfm3_status_t lfm3_model_open_json(const char* model_dir,
                                             pandora_runtime_t* runtime,
                                             const char* options_json,
@@ -140,7 +144,7 @@ LFM3_API lfm3_status_t lfm3_cache_reset(lfm3_cache_t* cache,
                                         size_t err_cap);
 
 /* Rebuilds a cache into a NEW cache handle; caller closes the old handle separately.
- *   system_text == NULL  -> use default system prompt ("You are a helpful assistant trained by Liquid AI.")
+ *   system_text == NULL  -> use default system prompt ("", empty system segment)
  *   system_text != NULL  -> use custom system prompt ("" or whitespace renders an empty system segment)
  *   retain_from_turn     -> 0-based turn index to retain from (equal to turn count keeps 0 turns). */
 LFM3_API lfm3_status_t lfm3_cache_rebuild(lfm3_cache_t* cache,
@@ -194,7 +198,7 @@ LFM3_API lfm3_status_t lfm3_generate(lfm3_model_t* model,
 
 LFM3_API void lfm3_result_free(lfm3_result_t* result);
 
-/* --- G9.2 JSON-request API (Tool Calling & Structured Output) ---
+/* --- JSON-request API (Tool Calling, Structured Output & PNPU Per-Request Options) ---
  * request_json supports:
  *   messages: [{role: "system"|"user"|"assistant"|"tool", content, tool_calls?, tool_call_id?, name?}]
  *   tools: OpenAI function tools array
@@ -202,7 +206,8 @@ LFM3_API void lfm3_result_free(lfm3_result_t* result);
  *   parallel_tool_calls: bool (default true)
  *   response_format: {type: "text"|"json_object"|"json_schema", json_schema?: {...}}
  *   max_new_tokens, do_sample, temperature, top_p, top_k, repetition_penalty,
- *   presence_penalty, frequency_penalty, thinking, seed
+ *   presence_penalty, frequency_penalty, thinking, seed,
+ *   prefill_error_threshold: int 0..99 (default 0)
  */
 LFM3_API lfm3_status_t lfm3_count_tokens_request_json(lfm3_model_t* model,
                                                       const char* request_json,

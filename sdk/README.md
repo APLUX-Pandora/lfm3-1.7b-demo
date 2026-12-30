@@ -1,15 +1,16 @@
 # LFM3-1.7B SDK
 
-Python and C SDK that loads encrypted LFM3-1.7B AIDEM model packages on Qualcomm NPU devices and generates streaming or complete text replies with reusable multi-turn caching.
+Python and C SDK for running LFM3-1.7B on Qualcomm NPU devices via the PNPU backend.
 
 ## What's included
 
-| Path | Content |
+| Path | Contents |
 | --- | --- |
-| `python/pandora_lfm3_1p7b/` | Python package (`from pandora_lfm3_1p7b import LanguageModel`) |
-| `include/` | C header |
-| `lib/` | Prebuilt native library with its QNN runtime |
-| `SHA256SUMS` | Checksums of the shipped files |
+| `include/` | C ABI headers (`pandora_lfm3_1p7b.h`, `pandora_runtime.h`) |
+| `lib/` | Single statically-merged native library (`libpandora_lfm3_1p7b.so`) and bundled Hexagon DSP skel libraries under `lib/pnpu/` |
+| `python/` | `pandora_lfm3_1p7b` Python package |
+| `wheels/` | Shared `pandora-runtime` and `pandora-openai` wheels |
+| `SHA256SUMS` | File checksums for SDK verification |
 
 ## Install
 
@@ -27,10 +28,14 @@ The device must pass `sudo lms check`. The SDK does not install LMS or drivers a
 ```python
 from pandora_lfm3_1p7b import LanguageModel
 
-with LanguageModel.from_pretrained("models") as model:
+with LanguageModel.from_pretrained(
+    "models/targets/pnpu/LFM3-1.7B-Q4_K_M.pnpu",
+    context_length=8192,
+) as model:
     result = model.generate(
         [{"role": "user", "content": "My name is Alice. What is the capital of France?"}],
         max_new_tokens=128,
+        thinking=False,  # set True to enable thinking (read result.thinking)
         do_sample=True,
         temperature=0.1,
         top_k=50,
@@ -39,10 +44,15 @@ with LanguageModel.from_pretrained("models") as model:
     print(result.text, result.finish_reason)
 ```
 
+Omitting sampling parameters defaults to greedy decoding. Recommended sampling profiles (from `models.json`):
+
+| Mode | `do_sample` | `temperature` | `top_k` | `repetition_penalty` |
+| --- | --- | --- | --- | --- |
+| Default | `True` | `0.1` | `50` | `1.1` |
+
 ## Documentation
 
 - [Python API](PYTHON_API.md)
 - [Runtime API](RUNTIME_API.md)
 - [C ABI](../docs/C_ABI.md)
-- [Examples](../examples/README.md)
-- [Licensing](../LICENSING.md)
+- [Model setup](../docs/MODEL_SETUP.md)

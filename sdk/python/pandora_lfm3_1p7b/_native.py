@@ -79,11 +79,6 @@ def get_lib() -> C.CDLL:
         lib.lfm3_generate_options_default.argtypes = []
         lib.lfm3_generate_options_default.restype = Lfm3GenerateOptions
 
-        lib.lfm3_model_open_ex.argtypes = [
-            C.c_char_p, C.c_void_p, C.c_uint32, C.POINTER(C.c_void_p), C.c_char_p, C.c_size_t,
-        ]
-        lib.lfm3_model_open_ex.restype = C.c_int32
-
         lib.lfm3_model_open_json.argtypes = [
             C.c_char_p, C.c_void_p, C.c_char_p, C.POINTER(C.c_void_p), C.c_char_p, C.c_size_t,
         ]
@@ -159,11 +154,6 @@ def get_lib() -> C.CDLL:
             C.c_void_p, C.POINTER(C.c_void_p), C.c_char_p, C.c_size_t,
         ]
         lib.lfm3_stream_next_json.restype = C.c_int32
-
-        lib.lfm3_generate_json.argtypes = [
-            C.c_void_p, C.c_char_p, C.c_void_p, C.POINTER(C.c_void_p), C.c_char_p, C.c_size_t,
-        ]
-        lib.lfm3_generate_json.restype = C.c_int32
 
         lib.lfm3_string_free.argtypes = [C.c_void_p]
         lib.lfm3_string_free.restype = None

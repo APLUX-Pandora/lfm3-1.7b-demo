@@ -4,7 +4,7 @@
 #include "pandora_lfm3_1p7b.h"
 
 int main(int argc, char** argv) {
-    const char* model_dir = (argc > 1) ? argv[1] : "models";
+    const char* model_dir = (argc > 1) ? argv[1] : "models/targets/pnpu/LFM3-1.7B-Q4_K_M.pnpu";
     char err[1024] = {0};
 
     lfm3_model_t* model = NULL;

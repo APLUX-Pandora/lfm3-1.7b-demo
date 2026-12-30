@@ -18,20 +18,23 @@ class PandoraError(RuntimeError):
         return self._category
 
 
-class InvalidInputError(PandoraError, ValueError):
-    """Raised when messages, parameters, or context limits are invalid."""
+class InputError(PandoraError, ValueError):
+    """Raised when messages, parameters, model files, or context limits are invalid."""
 
     _category = "input"
 
 
+InvalidInputError = InputError
+
+
 class UnsupportedFeatureError(PandoraError, NotImplementedError):
-    """Raised when an unsupported capability or modality is explicitly requested."""
+    """Raised when an unsupported capability, runtime option, or modality is explicitly requested."""
 
     _category = "unsupported"
 
 
 class ModelPackageError(PandoraError):
-    """Raised when the model directory, manifest, or target files are missing or invalid."""
+    """Raised when the model file cannot be found or accessed."""
 
     _category = "resource"
 
@@ -49,7 +52,7 @@ class AuthorizationError(PandoraError):
 
 
 class BackendError(PandoraError):
-    """Raised when the native Genie or QNN backend reports an execution failure."""
+    """Raised when the native PNPU backend reports an execution failure."""
 
     _category = "backend"
 
@@ -67,7 +70,7 @@ class BusyError(StateError):
 
 
 _STATUS_MAP: dict[int, tuple[type[PandoraError], str | None]] = {
-    1: (InvalidInputError, None),
+    1: (InputError, None),
     2: (UnsupportedFeatureError, None),
     3: (ModelPackageError, None),
     4: (AuthorizationError, None),
@@ -77,7 +80,7 @@ _STATUS_MAP: dict[int, tuple[type[PandoraError], str | None]] = {
     8: (BusyError, None),
     9: (StateError, None),
     10: (PandoraError, None),
-    11: (InvalidInputError, "context_length_exceeded"),
+    11: (InputError, "context_length_exceeded"),
 }
 
 

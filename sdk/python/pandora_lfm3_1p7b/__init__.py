@@ -4,6 +4,7 @@ from ._errors import (
     AuthorizationError,
     BackendError,
     BusyError,
+    InputError,
     InvalidInputError,
     ModelPackageError,
     PandoraError,
@@ -18,9 +19,9 @@ from ._model import (
     LanguageModel,
     StreamUpdate,
 )
-from ._runtime import CpuOptions, QnnOptions, Runtime, RuntimeNativeError
+from ._runtime import CpuOptions, PnpuOptions, Runtime, RuntimeNativeError
 
-__version__ = "1.2.0"
+__version__ = "2.0.0"
 
 __all__ = [
     "__version__",
@@ -31,11 +32,12 @@ __all__ = [
     "DynamicCache",
     "GenerationResult",
     "GenerationStream",
+    "InputError",
     "InvalidInputError",
     "LanguageModel",
     "ModelPackageError",
     "PandoraError",
-    "QnnOptions",
+    "PnpuOptions",
     "ResourceError",
     "Runtime",
     "RuntimeNativeError",

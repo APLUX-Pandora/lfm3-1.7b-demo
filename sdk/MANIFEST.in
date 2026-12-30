@@ -6,4 +6,5 @@ include wheels/pandora_runtime-*.whl
 include wheels/pandora_openai-*.whl
 recursive-include include *.h
 recursive-include lib *
+recursive-include lib/pnpu *
 recursive-include python *.py

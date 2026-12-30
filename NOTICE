@@ -2,11 +2,11 @@ Pandora LFM3-1.7B Demo & SDK
 Copyright (c) 2026 APLUX.
 
 This software includes or links the following third-party and upstream components:
-- LFM3-1.7B upstream model & tokenizer assets — LFM Open License v1.0 (LICENSES/LFM-Open-License-v1.0.txt)
-- Qualcomm QNN Runtime libraries (qnn248) — see sdk/lib/qnn248/NOTICE.txt and sdk/lib/qnn248/LICENSE.pdf
-- Hugging Face tokenizers & Rust crates — see LICENSES/Tokenizer-Third-Party-Notices.txt
+- LFM3-1.7B upstream model assets — LFM Open License v1.0 (LICENSES/LFM-Open-License-v1.0.txt)
+- llama.cpp / ggml (statically linked into sdk/lib/libpandora_lfm3_1p7b.so and bundled Hexagon DSP skel libraries: sdk/lib/pnpu/libggml-htp-v73.so, sdk/lib/pnpu/libggml-htp-v75.so, sdk/lib/pnpu/libggml-htp-v79.so, sdk/lib/pnpu/libggml-htp-v81.so, sdk/lib/pnpu/libggml-htp-v85.so) — MIT License (LICENSES/llama-cpp-MIT.txt)
 - nlohmann/json — MIT License (LICENSES/MIT.txt)
-- fmt — fmt License (LICENSES/fmt.txt)
-- FP16 — FP16 License (LICENSES/FP16.txt)
-- Oniguruma — BSD-2-Clause License (LICENSES/BSD-2-Clause-Oniguruma.txt)
-- OpenSSL (statically linked into the native SDK) — Apache License 2.0 (LICENSES/Apache-2.0.txt)
+
+External Python package dependencies (installed via pip, not statically embedded):
+- pandora-runtime — Pandora Model SDK License (LICENSES/Pandora-Model-SDK.en.txt)
+- pandora-openai — Apache License 2.0 (LICENSES/Apache-2.0.txt)
+- huggingface_hub — Apache License 2.0 (LICENSES/Apache-2.0.txt)
